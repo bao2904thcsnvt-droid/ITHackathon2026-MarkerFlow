@@ -81,6 +81,46 @@ def find_solver_binary() -> Optional[Path]:
     return None
 
 
+def find_checker_binary() -> Optional[Path]:
+    """C++20 exact checker (`checker_bin`), built next to the solver (see Dockerfile.vercel)."""
+    env_bin = os.environ.get("CHECKER_BIN", "").strip()
+    names = ["checker_bin.exe", "checker_bin"] if os.name == "nt" else ["checker_bin", "checker_bin.exe"]
+    candidates = ([Path(env_bin)] if env_bin else []) + [REPO_ROOT / "build" / n for n in names]
+    for cand in candidates:
+        try:
+            if cand.is_file() and (os.name == "nt" or os.access(cand, os.X_OK)):
+                return cand.resolve()
+        except OSError:
+            continue
+    return None
+
+
+# Above this many placements the Python checker and the O(n log n) tightest-gap search dominate the
+# job time (128k circles: ~7 s after a 2.8 s solve on the 1-CPU Vercel container).
+LARGE_LAYOUT_PLACEMENTS = 5000
+
+
+def _run_cpp_checker(
+    checker_bin: Path,
+    input_data: Dict[str, Any],
+    output_data: Dict[str, Any],
+    rotation_mode: str,
+) -> Dict[str, Any]:
+    with tempfile.TemporaryDirectory(prefix="mf_check_") as tmp:
+        in_path = Path(tmp) / "input.json"
+        out_path = Path(tmp) / "output.json"
+        in_path.write_text(json.dumps(input_data, separators=(",", ":")), encoding="utf-8")
+        out_path.write_text(json.dumps(output_data, separators=(",", ":")), encoding="utf-8")
+        proc = subprocess.run(
+            [str(checker_bin), "--input", str(in_path), "--output", str(out_path),
+             "--rotation-mode", "ortho90" if rotation_mode == "ortho90" else "free", "--json"],
+            capture_output=True, text=True, timeout=120,
+        )
+    if proc.returncode not in (0, 1):  # 0 = VALID, 1 = INVALID; anything else is a checker failure
+        raise RuntimeError(f"checker_bin exited with {proc.returncode}: {proc.stderr[:200]}")
+    return json.loads(proc.stdout)
+
+
 def _load_native_checker() -> Optional[Callable[..., Dict[str, Any]]]:
     ensure_repo_root_on_sys_path()
     try:
@@ -292,23 +332,38 @@ def run_check_solution(
     Run Exact Checker (Thiên's native checker if present, else built-in exact fallback).
     Guarantees consistent schema and always attaches tightest_gap for UI caliper inspection.
     """
-    native_check = _load_native_checker()
-    result: Dict[str, Any]
-    if native_check is not None:
+    placements = output_data.get("placements") if isinstance(output_data, dict) else None
+    is_large = isinstance(placements, list) and len(placements) > LARGE_LAYOUT_PLACEMENTS
+    checker_bin = find_checker_binary() if is_large else None
+    result: Optional[Dict[str, Any]] = None
+    if checker_bin is not None:
+        # Same rules and JSON schema as checker/exact_checker.py (tests/test_checker.py parity), ~5x faster
         try:
-            sig = inspect.signature(native_check)
-            if "rotation_mode" in sig.parameters:
-                raw = native_check(input_data, output_data, rotation_mode=rotation_mode)
-            else:
-                raw = native_check(input_data, output_data)
-            result = dict(raw)
+            result = _run_cpp_checker(checker_bin, input_data, output_data, rotation_mode)
         except Exception:
+            result = None  # fall back to the Python checker below
+    if result is None:
+        native_check = _load_native_checker()
+        if native_check is not None:
+            try:
+                sig = inspect.signature(native_check)
+                if "rotation_mode" in sig.parameters:
+                    raw = native_check(input_data, output_data, rotation_mode=rotation_mode)
+                else:
+                    raw = native_check(input_data, output_data)
+                result = dict(raw)
+            except Exception:
+                result = fallback_check_solution(input_data, output_data)
+        else:
             result = fallback_check_solution(input_data, output_data)
-    else:
-        result = fallback_check_solution(input_data, output_data)
 
-    # Ensure tightest_gap metadata exists for Zoom-to-Tightest-Gap CAD inspection
-    if "tightest_gap" not in result or result["tightest_gap"] is None:
+    # Ensure tightest_gap metadata exists for Zoom-to-Tightest-Gap CAD inspection.
+    # shortcut: skipped above LARGE_LAYOUT_PLACEMENTS (min_clearance_mm is still exact); the UI
+    # disables "Tightest Gap" then. Upgrade: return the closest pair from checker_bin.
+    if is_large:
+        result["tightest_gap"] = None
+        result["tightest_gap_skipped"] = True
+    elif "tightest_gap" not in result or result["tightest_gap"] is None:
         try:
             result["tightest_gap"] = compute_tightest_gap(input_data, output_data)
         except Exception:

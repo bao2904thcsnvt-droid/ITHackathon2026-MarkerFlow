@@ -1,11 +1,12 @@
 # Báo cáo sửa lỗi & Kiểm thử lại — QA Audit 22 lỗi (MarkerFlow Studio)
 
 - **Bản trước khi sửa:** `main@b10dade`
-- **Bản sau khi sửa:** `main` sau 4 PR đã merge:
+- **Bản sau khi sửa:** `main` sau 5 PR đã merge:
   - [PR #1](https://github.com/bao2904thcsnvt-droid/ITHackathon2026-MarkerFlow/pull/1): sửa 22 lỗi (commit `fd2af69`, merge `d5d5d8f`)
   - [PR #2](https://github.com/bao2904thcsnvt-droid/ITHackathon2026-MarkerFlow/pull/2): sửa nốt CORS local, độ chính xác checker, CLI (commit `81b0556`, merge `9307abd`)
   - [PR #3](https://github.com/bao2904thcsnvt-droid/ITHackathon2026-MarkerFlow/pull/3): thêm report này (merge `6c70992`)
-  - [PR #4](https://github.com/bao2904thcsnvt-droid/ITHackathon2026-MarkerFlow/pull/4): sửa nốt BUG-12, BUG-13, BUG-16
+  - [PR #4](https://github.com/bao2904thcsnvt-droid/ITHackathon2026-MarkerFlow/pull/4): sửa nốt BUG-12, BUG-13, BUG-16 (merge `f848de9`)
+  - [PR #5](https://github.com/bao2904thcsnvt-droid/ITHackathon2026-MarkerFlow/pull/5): backend nhanh hơn với layout rất lớn (phát hiện khi test trên trang live)
 - **Ngày test lại:** 2026-12-20. Windows 11, g++ 16.2 (MinGW), Python 3.14, 8 luồng CPU
 - **Nguồn lỗi:** `QA_AUDIT_REPORT.md` (22 lỗi: 2 P0, 7 P1, 9 P2, 4 P3)
 - **Đối chiếu thêm:** 3 patch của nhóm: `01_patch_core_quan.patch`, `02_patch_checker_tests_thien.patch`, `03_patch_web_nhan.patch`
@@ -27,7 +28,8 @@
   - A/B 40 bộ, 3 s, so với `b10dade` (8 luồng): mới hơn 1 bộ (`syn_23` 2 → 4), kém 0
   - A/B 40 bộ, 3 s, so với `main@6c70992` (trước PR #4): 8 luồng +1/−0. 2 luồng +3/−1, trong đó −1 là nhiễu (xem mục 2)
   - Mọi lần A/B: **0 INVALID, 0 quá giờ**
-- **Trang live `markerflow-studio.vercel.app` chưa được deploy lại.** Repo không có hook deploy, máy này cũng không có Vercel CLI.
+- **Trang live `markerflow-studio.vercel.app` đã chạy bản `main@f848de9`** (Bao deploy, `dpl_AxumRzhB713tQDeZZTZwoMBXfrFS`). Test lại trên live: API 30/30, solver 9/9, giao diện đạt hết (mục 3.4).
+- PR #5 (sau khi test live) cần deploy lại để trang live có thêm phần tăng tốc cho layout lớn.
 
 ---
 
@@ -121,6 +123,29 @@ Script test lại nằm ngoài repo (scratchpad): `retest_solver.py`, `retest_ba
 
 **Lỗi có từ trước, không thuộc 22 lỗi:** lúc mới tải trang, tấm vải chưa vừa khung cho tới khi bấm **Fit**.
 
+### 3.4 Test lại trên trang live `markerflow-studio.vercel.app` (bản `main@f848de9`, 1 CPU)
+
+| Hạng mục | Kết quả |
+|---|---|
+| Bản đang chạy | bundle `index-ucHP4qbN.js` + `index-BKXZd4bU.css`, engine C++20 Native, `deployment_mode: vercel` |
+| API (30 ca) | **30/30**: body hỏng, tham số sai (`abc`, `3abc`, seed âm), 9 ca schema → 400; BOM → 200; verify multipart đọc `rotation_mode`; lỗi sheet-level có `location: null`; `tightest_gap` không âm; `n_max = 0` cho `syn_13`, `syn_15`, mảnh 1600×1600; export SVG n=0 → 200; không có `allow-credentials` |
+| Solver (9 ca qua `solve-stream`) | **9/9**: Unicode n=104 VALID; `adv_09` n=1; tròn r=750 n=3; `syn_23` n=4; Fast `04_jacket` 1.78 s; `syn_16` free 273 ≥ ortho90 271 |
+| Giao diện | đạt hết: BUG-01 (`INVALID (2)` + `Sheet-level`, console sạch), 06, 07, 08, 10, 14 (`CLOUD CAD`, chữ cloud), 15, 16 (640/800 px), 19, 20, 21, 22 |
+| Không test trên live | upload 11 MB (tránh tải server thật), dọn job > 50, chặn cross-site (trên Vercel cố ý để mở cho demo công khai, đã test ở local) |
+
+**Phát hiện mới khi test live (không thuộc 22 lỗi):** với 40 hình tròn r=1 (128.000 mảnh), time limit 3 s, cả job mất **10.4 s**.
+
+- Solver tự dừng đúng ở 2.79 s.
+- Phần chậm là backend: checker Python + tìm khe hẹp nhất (`tightest_gap`) trên 128.000 mảnh, cộng thêm gửi layout 9.4 MB **hai lần** (event `layout` và `complete`).
+- Đã sửa ở PR #5. Đo trên server local với cùng ca:
+
+| | Bản `f848de9` | PR #5 |
+|---|---|---|
+| Event `complete` đến lúc | 6.7 s | **3.19 s** |
+| `elapsed_ms` | 6431 ms | **3108 ms** |
+| Dung lượng gửi | 18.7 MB (layout + complete) | **9.4 MB** (complete chỉ 488 bytes) |
+| UI | 128.000 mảnh, VALID | 128.000 mảnh, VALID, nút Tightest Gap tắt |
+
 ---
 
 ## 4. Toàn bộ thay đổi (`b10dade` → `main` sau PR #4)
@@ -165,6 +190,8 @@ Script test lại nằm ngoài repo (scratchpad): `retest_solver.py`, `retest_ba
 | `geometry.py` | Bỏ phần dò xoay vòng thứ tự đỉnh (`np.roll`) | 18 | #1 |
 | `geometry.py` | `_polygon_fits_sheet` (quét góc 0.25°). Hình tròn có `2r > min(L,W)` → `n_max = 0` | 15 | #1 |
 | `adapters.py` | `tightest_gap.distance_mm` âm thì kẹp về 0, thêm `penetration_mm` | 11 | #1 |
+| `adapters.py` | Layout > 5000 mảnh: kiểm bằng `checker_bin` C++ (cùng luật, cùng schema, nhanh ~5×; lỗi thì quay về checker Python) và bỏ qua `tightest_gap` (`tightest_gap_skipped: true`; `min_clearance_mm` vẫn chính xác) | live | #5 |
+| `main.py` | `solve-stream`: event `complete` gửi `placements: null` + `placements_in_last_layout: true` khi `output.json` không đổi kể từ event `layout` cuối | live | #5 |
 
 ### 4.4 Frontend (`web/frontend/src/`): từ PR #1, trừ dòng ghi PR khác
 
@@ -187,6 +214,7 @@ Script test lại nằm ngoài repo (scratchpad): `retest_solver.py`, `retest_ba
 | `App.tsx` | Badge `CONNECTING…`, bỏ lần gọi `/api/samples` thừa lúc mount | 21 |
 | `App.tsx`, `RunHistoryPanel.tsx`, `CadViewport.tsx` | Seed `min=0`, nhãn `· STOPPED`, badge `Different inputs`, gợi ý canvas theo chế độ | 22 |
 | `web/frontend/dist/` | Build lại bundle (`index-AkBxw-3I.js`, `index-BKXZd4bU.css`) | — |
+| `App.tsx`, `types.ts` | Khi `complete.placements` là `null` thì dùng placements của event `layout` cuối (PR #5) | live |
 
 ### 4.5 Test & tài liệu
 
@@ -195,6 +223,7 @@ Script test lại nằm ngoài repo (scratchpad): `retest_solver.py`, `retest_ba
 | `tests/test_backend_api.py` (mới) | 22 ca fuzz API theo report, thêm 2 ca CORS / cross-site | #1, #2 |
 | `tests/test_solver_cli.py` (mới) | 10 ca tham số CLI sai → rc=2 | #2 |
 | `tests/test_checker.py` | 3 test lấy từ patch 02 + chạy parity ở `ortho90` | #2 |
+| `tests/test_backend_api.py` | 2 test: layout 6000 mảnh dùng `checker_bin` cho kết quả giống checker Python; `solve-stream` không gửi placements lần 2 | #5 |
 | `.agents/skills/markerflow-harness/references/experience_log.md` | Lesson 008 (số đo, guardrail) | #1 |
 
 ---
@@ -221,7 +250,8 @@ Cả 3 patch được tạo trên `b10dade`, nên không apply thẳng lên main
 
 ## 6. Việc còn lại
 
-1. **Deploy Vercel:** người giữ project deploy lại `markerflow-studio.vercel.app` từ `main`. Trang live hiện vẫn là bản `b10dade`.
+1. **Deploy lại Vercel sau PR #5** để trang live có phần tăng tốc backend cho layout lớn. Lần deploy `f848de9` đã có đủ 22 bản sửa.
 2. **BUG-18 phần 2 (tùy chọn):** chuyển `web/backend/geometry.py` sang Python thuần, bỏ `numpy`.
-3. Chưa benchmark ở time limit chính thức 120 s (mới đo ở 3 s, 8 s, 10–12 s).
-4. Lỗi có từ trước, không thuộc 22 lỗi: tấm vải không tự vừa khung lúc mới tải trang.
+3. **Tightest Gap với layout > 5000 mảnh:** hiện bỏ qua cho nhanh. Muốn có lại thì cho `checker_bin` trả cặp mảnh gần nhất.
+4. Chưa benchmark ở time limit chính thức 120 s (mới đo ở 3 s, 8 s, 10–12 s).
+5. Lỗi có từ trước, không thuộc 22 lỗi: tấm vải không tự vừa khung lúc mới tải trang.

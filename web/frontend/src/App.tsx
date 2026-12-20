@@ -401,10 +401,11 @@ export default function App() {
             completed = true;
             solveAbortRef.current = null;
             activeRunCtxRef.current = null;
-            latestPlacementsRef.current = data.placements;
+            const finalPlacements = data.placements ?? latestPlacementsRef.current;
+            latestPlacementsRef.current = finalPlacements;
             setIsSolving(false);
             setActiveJobId(data.job_id);
-            setPlacements(data.placements);
+            setPlacements(finalPlacements);
             setCheckResult(data.check_result);
             setElapsedMs(data.elapsed_ms);
             if (data.check_result) {
@@ -437,7 +438,7 @@ export default function App() {
               elapsedMs: data.elapsed_ms,
               inputData: snapshotInput,
               summary: snapshotSummary,
-              placements: data.placements,
+              placements: finalPlacements,
               checkResult: data.check_result,
               progress: [...collectedProgress],
             };

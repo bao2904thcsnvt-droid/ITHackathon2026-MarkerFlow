@@ -104,3 +104,45 @@ def test_cors_preflight_rejects_foreign_origin():
         "Access-Control-Request-Headers": "content-type",
     })
     assert r.headers.get("access-control-allow-origin") is None
+
+
+def test_large_layout_uses_cpp_checker_with_same_verdict():
+    from checker.exact_checker import check_solution as py_check
+    from web.backend import adapters
+
+    if adapters.find_checker_binary() is None:
+        pytest.skip("build/checker_bin not built")
+    inp = {"L": 6000, "W": 1500, "pieces": [{"id": "Q", "quantity": 1, "vertices": [[0, 0], [5, 0], [5, 5], [0, 5]]}]}
+    pls = [{"set_id": i * 60 + j + 1, "piece_id": "Q",
+            "vertices": [[x, y], [x + 5, y], [x + 5, y + 5], [x, y + 5]]}
+           for i in range(100) for j in range(60) for x, y in [(i * 6.0, j * 6.0)]]
+    assert len(pls) > adapters.LARGE_LAYOUT_PLACEMENTS
+    out = {"placements": pls}
+    fast = adapters.run_check_solution(inp, out)
+    ref = py_check(inp, out)
+    assert (fast["valid"], fast["n"]) == (ref["valid"], ref["n"]) == (True, 6000)
+    assert fast["min_clearance_mm"] == pytest.approx(ref["min_clearance_mm"], abs=1e-9)
+    assert fast["tightest_gap"] is None and fast["tightest_gap_skipped"] is True
+
+
+def test_solve_stream_sends_final_layout_once():
+    from web.backend.adapters import find_solver_binary
+
+    if find_solver_binary() is None:
+        pytest.skip("build/solver not built")
+    body = {"input_data": {"L": 101, "W": 50, "pieces": [
+        {"id": "S", "quantity": 2, "vertices": [[0, 0], [50, 0], [50, 50], [0, 50]]}]}, "time_limit": 2}
+    events, ev = [], None
+    with client.stream("POST", "/api/solve-stream", json=body) as r:
+        for line in r.iter_lines():
+            if line.startswith("event:"):
+                ev = line[6:].strip()
+            elif line.startswith("data:"):
+                events.append((ev, json.loads(line[5:])))
+                if ev in ("complete", "error"):
+                    break
+    layouts = [d for e, d in events if e == "layout"]
+    done = [d for e, d in events if e == "complete"][0]
+    assert layouts and layouts[-1]["placements"]
+    assert done["placements_in_last_layout"] is True and done["placements"] is None
+    assert done["check_result"]["valid"] is True and done["check_result"]["n"] == 1

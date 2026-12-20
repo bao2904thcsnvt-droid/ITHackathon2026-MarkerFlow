@@ -664,6 +664,7 @@ async def api_solve_stream(request: Request) -> StreamingResponse:
         last_pushed_n = -1
         last_keepalive = started
         latest_placements: List[Dict[str, Any]] = []
+        last_layout_mtime = -1.0  # output.json mtime of the last layout event sent to the client
         proc: Optional[subprocess.Popen[bytes]] = None
 
         with tempfile.TemporaryDirectory(prefix=f"mf_{job_id}_", dir=str(RUNS_DIR)) as tmp_dir_str:
@@ -744,6 +745,7 @@ async def api_solve_stream(request: Request) -> StreamingResponse:
                                         "placements": placements,
                                     }
                                     emitted = True
+                                    last_layout_mtime = mtime
                                     yield f"event: layout\ndata: {json.dumps(layout_snap, separators=(',', ':'))}\n\n"
 
                     if proc.poll() is not None:
@@ -769,9 +771,21 @@ async def api_solve_stream(request: Request) -> StreamingResponse:
 
                     await asyncio.sleep(0.08)
 
+                # The solver has exited, so output.json no longer changes.
+                sent_count = len(latest_placements)
+                try:
+                    final_mtime = output_path.stat().st_mtime if output_path.is_file() else 0.0
+                except OSError:
+                    final_mtime = 0.0
                 final_out = await asyncio.to_thread(read_output_json_safe, output_path)
                 if final_out is not None:
                     latest_placements = final_out.get("placements", [])
+                # Large layouts are several MB: do not send the same placements twice (layout + complete)
+                placements_in_last_layout = (
+                    final_out is not None
+                    and final_mtime == last_layout_mtime
+                    and len(latest_placements) == sent_count
+                )
 
                 check_res = await asyncio.to_thread(
                     run_check_solution,
@@ -799,7 +813,9 @@ async def api_solve_stream(request: Request) -> StreamingResponse:
                     "status": status,
                     "elapsed_ms": elapsed_ms,
                     "engine": engine_name,
-                    "placements": latest_placements,
+                    # null = identical to the placements of the last "layout" event
+                    "placements": None if placements_in_last_layout else latest_placements,
+                    "placements_in_last_layout": placements_in_last_layout,
                     "check_result": check_res,
                     "error_message": error_message,
                 }
