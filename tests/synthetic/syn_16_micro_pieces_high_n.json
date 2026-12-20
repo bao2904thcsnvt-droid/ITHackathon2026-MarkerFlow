@@ -1,0 +1,1 @@
+{"L":6000,"W":1500,"pieces":[{"id":"Tag_rect","quantity":3,"vertices":[[0.0,0.0],[80.0,0.0],[80.0,60.0],[0.0,60.0]]},{"id":"Tag_tri","quantity":2,"vertices":[[0,0],[90,0],[45,70]]},{"id":"Tag_circ","quantity":2,"radius":35}]}

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="440" viewBox="0 0 1120 440">
+<style>text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; } .mono { font-family: ui-monospace, Consolas, monospace; }</style>
+<rect width="1120" height="440" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+<text x="28" y="34" font-size="18" font-weight="700" fill="#0F172A">IT Hackathon 2026 Train Dataset (N=1000): Set Area &amp; Theoretical Upper Bound n_max</text>
+<text x="62.0" y="68.0" font-size="14" font-weight="600" fill="#1E293B">Set Area A_set (mm²)</text>
+<text x="532.0" y="68.0" text-anchor="end" font-size="11" fill="#64748B" class="mono">min=201517.7 | med=420050.4 | max=1350210.1</text>
+<rect x="62.0" y="82.0" width="470.0" height="270.0" fill="#F8FAFC" stroke="#CBD5E1" />
+<line x1="62.0" y1="284.5" x2="532.0" y2="284.5" stroke="#E2E8F0" stroke-dasharray="3 3" />
+<text x="54.0" y="288.5" text-anchor="end" font-size="10" fill="#64748B" class="mono">36</text>
+<line x1="62.0" y1="217.0" x2="532.0" y2="217.0" stroke="#E2E8F0" stroke-dasharray="3 3" />
+<text x="54.0" y="221.0" text-anchor="end" font-size="10" fill="#64748B" class="mono">73</text>
+<line x1="62.0" y1="149.5" x2="532.0" y2="149.5" stroke="#E2E8F0" stroke-dasharray="3 3" />
+<text x="54.0" y="153.5" text-anchor="end" font-size="10" fill="#64748B" class="mono">110</text>
+<line x1="62.0" y1="82.0" x2="532.0" y2="82.0" stroke="#E2E8F0" stroke-dasharray="3 3" />
+<text x="54.0" y="86.0" text-anchor="end" font-size="10" fill="#64748B" class="mono">146</text>
+<rect x="63.50" y="111.53" width="20.50" height="240.47" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="87.00" y="90.00" width="20.50" height="262.00" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="110.50" y="138.45" width="20.50" height="213.55" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="134.00" y="133.07" width="20.50" height="218.93" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="157.50" y="158.19" width="20.50" height="193.81" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="181.00" y="188.70" width="20.50" height="163.30" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="204.50" y="242.53" width="20.50" height="109.47" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="228.00" y="249.71" width="20.50" height="102.29" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="251.50" y="274.84" width="20.50" height="77.16" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="275.00" y="276.63" width="20.50" height="75.37" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="298.50" y="316.11" width="20.50" height="35.89" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="322.00" y="319.70" width="20.50" height="32.30" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="345.50" y="334.05" width="20.50" height="17.95" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="369.00" y="330.47" width="20.50" height="21.53" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="392.50" y="343.03" width="20.50" height="8.97" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="416.00" y="346.62" width="20.50" height="5.38" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="439.50" y="346.62" width="20.50" height="5.38" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="463.00" y="346.62" width="20.50" height="5.38" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="486.50" y="348.41" width="20.50" height="3.59" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<rect x="510.00" y="350.21" width="20.50" height="1.79" fill="#2563EB" fill-opacity="0.82" rx="1.5" />
+<line x1="151.42" y1="82.0" x2="151.42" y2="352.0" stroke="#DC2626" stroke-width="1.8" stroke-dasharray="5 3" />
+<text x="62.0" y="370.0" text-anchor="middle" font-size="10" fill="#475569" class="mono">202k</text>
+<text x="179.5" y="370.0" text-anchor="middle" font-size="10" fill="#475569" class="mono">489k</text>
+<text x="297.0" y="370.0" text-anchor="middle" font-size="10" fill="#475569" class="mono">776k</text>
+<text x="414.5" y="370.0" text-anchor="middle" font-size="10" fill="#475569" class="mono">1063k</text>
+<text x="532.0" y="370.0" text-anchor="middle" font-size="10" fill="#475569" class="mono">1350k</text>
+<text x="297.0" y="394.0" text-anchor="middle" font-size="12" font-weight="600" fill="#334155">Set Area A_set (mm²)</text>
+<text x="612.0" y="68.0" font-size="14" font-weight="600" fill="#1E293B">Theoretical Upper Bound n_max = floor(L*W / A_set)</text>
+<text x="1082.0" y="68.0" text-anchor="end" font-size="11" fill="#64748B" class="mono">min=6.0 | med=21.0 | max=44.0</text>
+<rect x="612.0" y="82.0" width="470.0" height="270.0" fill="#F8FAFC" stroke="#CBD5E1" />
+<line x1="612.0" y1="284.5" x2="1082.0" y2="284.5" stroke="#E2E8F0" stroke-dasharray="3 3" />
+<text x="604.0" y="288.5" text-anchor="end" font-size="10" fill="#64748B" class="mono">24</text>
+<line x1="612.0" y1="217.0" x2="1082.0" y2="217.0" stroke="#E2E8F0" stroke-dasharray="3 3" />
+<text x="604.0" y="221.0" text-anchor="end" font-size="10" fill="#64748B" class="mono">47</text>
+<line x1="612.0" y1="149.5" x2="1082.0" y2="149.5" stroke="#E2E8F0" stroke-dasharray="3 3" />
+<text x="604.0" y="153.5" text-anchor="end" font-size="10" fill="#64748B" class="mono">70</text>
+<line x1="612.0" y1="82.0" x2="1082.0" y2="82.0" stroke="#E2E8F0" stroke-dasharray="3 3" />
+<text x="604.0" y="86.0" text-anchor="end" font-size="10" fill="#64748B" class="mono">94</text>
+<rect x="613.50" y="326.91" width="20.50" height="25.09" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="637.00" y="273.96" width="20.50" height="78.04" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="660.50" y="193.13" width="20.50" height="158.87" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="684.00" y="120.66" width="20.50" height="231.34" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="707.50" y="123.45" width="20.50" height="228.55" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="731.00" y="90.00" width="20.50" height="262.00" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="754.50" y="103.94" width="20.50" height="248.06" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="778.00" y="115.09" width="20.50" height="236.91" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="801.50" y="154.11" width="20.50" height="197.89" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="825.00" y="268.38" width="20.50" height="83.62" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="848.50" y="179.19" width="20.50" height="172.81" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="872.00" y="215.43" width="20.50" height="136.57" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="895.50" y="240.51" width="20.50" height="111.49" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="919.00" y="221.00" width="20.50" height="131.00" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="942.50" y="223.79" width="20.50" height="128.21" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="966.00" y="251.66" width="20.50" height="100.34" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="989.50" y="285.11" width="20.50" height="66.89" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="1013.00" y="279.53" width="20.50" height="72.47" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="1036.50" y="276.74" width="20.50" height="75.26" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<rect x="1060.00" y="310.19" width="20.50" height="41.81" fill="#059669" fill-opacity="0.82" rx="1.5" />
+<line x1="797.53" y1="82.0" x2="797.53" y2="352.0" stroke="#DC2626" stroke-width="1.8" stroke-dasharray="5 3" />
+<text x="612.0" y="370.0" text-anchor="middle" font-size="10" fill="#475569" class="mono">6.0</text>
+<text x="729.5" y="370.0" text-anchor="middle" font-size="10" fill="#475569" class="mono">15.5</text>
+<text x="847.0" y="370.0" text-anchor="middle" font-size="10" fill="#475569" class="mono">25.0</text>
+<text x="964.5" y="370.0" text-anchor="middle" font-size="10" fill="#475569" class="mono">34.5</text>
+<text x="1082.0" y="370.0" text-anchor="middle" font-size="10" fill="#475569" class="mono">44.0</text>
+<text x="847.0" y="394.0" text-anchor="middle" font-size="12" font-weight="600" fill="#334155">Upper Bound n_max (sets)</text>
+<text x="1090" y="34" text-anchor="end" font-size="11" fill="#DC2626">-- Red dashed line = Median</text>
+</svg>

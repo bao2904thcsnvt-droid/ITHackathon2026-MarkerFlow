@@ -1,0 +1,1 @@
+{"L":6000,"W":1500,"pieces":[{"id":"R_main","quantity":2,"vertices":[[0.0,0.0],[420.0,0.0],[420.0,260.0],[0.0,260.0]]},{"id":"L_arm","quantity":2,"vertices":[[0,0],[320,0],[320,90],[110,90],[110,300],[0,300]]},{"id":"Tri_gusset","quantity":4,"vertices":[[0,0],[180,0],[60,140]]},{"id":"C_button_lg","quantity":2,"radius":85},{"id":"C_button_sm","quantity":4,"radius":25}]}
