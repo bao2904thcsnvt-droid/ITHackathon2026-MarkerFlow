@@ -84,3 +84,23 @@ def test_verify_multipart_honours_rotation_mode():
 def test_spa_does_not_serve_files_outside_dist():
     r = client.get("/../backend/main.py")
     assert "FastAPI" not in r.text
+
+
+def test_foreign_site_cannot_post_to_local_server():
+    # BUG-17: a multipart POST needs no CORS preflight, so the server itself must refuse it
+    files = {"file": ("i.json", json.dumps(_inp()), "application/json")}
+    evil = client.post("/api/inspect-input", files=files, headers={"Origin": "https://evil.example"})
+    assert evil.status_code == 403
+    same = client.post("/api/inspect-input", files=files, headers={"Origin": "http://testserver"})
+    assert same.status_code == 200
+    vite = client.post("/api/inspect-input", files=files, headers={"Origin": "http://localhost:5173"})
+    assert vite.status_code == 200
+
+
+def test_cors_preflight_rejects_foreign_origin():
+    r = client.options("/api/solve-stream", headers={
+        "Origin": "https://evil.example",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+    })
+    assert r.headers.get("access-control-allow-origin") is None
