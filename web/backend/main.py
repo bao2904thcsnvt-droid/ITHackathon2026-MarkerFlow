@@ -394,6 +394,8 @@ async def api_samples(
                 files = [f for f in files if q_low in f.name.lower()]
 
         for path in files:
+            if path.name == "manifest.json":
+                continue
             try:
                 items.append(_get_sample_meta(prefix, group, path))
             except Exception:

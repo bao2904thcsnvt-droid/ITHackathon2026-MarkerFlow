@@ -44,21 +44,21 @@ def evaluate(base: dict[str, Any], cand: dict[str, Any]) -> dict[str, Any]:
     cand_timeouts = get_int(cand, "timeout_count", "timeouts", default=0)
     base_invalid = get_int(base, "invalid_count", "invalid", "failed_count", default=0)
 
-    base_wa = get_num(base, "total_waste_area", "avg_waste_area", "waste_area")
-    cand_wa = get_num(cand, "total_waste_area", "avg_waste_area", "waste_area")
+    base_wa = get_num(base, "total_waste_area_mm2", "total_waste_area", "mean_waste_area_mm2", "avg_waste_area", "waste_area")
+    cand_wa = get_num(cand, "total_waste_area_mm2", "total_waste_area", "mean_waste_area_mm2", "avg_waste_area", "waste_area")
 
-    base_util = get_num(base, "avg_utilization", "mean_utilization", "utilization")
-    cand_util = get_num(cand, "avg_utilization", "mean_utilization", "utilization")
+    base_util = get_num(base, "mean_utilization", "avg_utilization", "utilization")
+    cand_util = get_num(cand, "mean_utilization", "avg_utilization", "utilization")
     # Normalize 0..1 to percentage if needed
     if 0.0 < base_util <= 1.0 and 0.0 < cand_util <= 1.0:
         base_util *= 100.0
         cand_util *= 100.0
 
-    base_n = get_num(base, "avg_n", "mean_n", "total_n", "n")
-    cand_n = get_num(cand, "avg_n", "mean_n", "total_n", "n")
+    base_n = get_num(base, "total_n", "avg_n", "mean_n", "n")
+    cand_n = get_num(cand, "total_n", "avg_n", "mean_n", "n")
 
-    base_rt = get_num(base, "avg_runtime_s", "mean_runtime_s", "total_runtime_s", "runtime_s")
-    cand_rt = get_num(cand, "avg_runtime_s", "mean_runtime_s", "total_runtime_s", "runtime_s")
+    base_rt = get_num(base, "mean_runtime_sec", "avg_runtime_s", "mean_runtime_s", "total_runtime_sec", "total_runtime_s", "runtime_s")
+    cand_rt = get_num(cand, "mean_runtime_sec", "avg_runtime_s", "mean_runtime_s", "total_runtime_sec", "total_runtime_s", "runtime_s")
 
     delta_wa = cand_wa - base_wa
     delta_util = cand_util - base_util

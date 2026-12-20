@@ -2,6 +2,8 @@
 data/
 build/
 .agents/skills/markerflow-harness/runs/
+benchmark/runs/
+web/backend/runs/
 *.tmp
 *.log
 
@@ -11,6 +13,7 @@ __pycache__/
 *$py.class
 .pytest_cache/
 .venv/
+.venv_wsl/
 venv/
 *.egg-info/
 

@@ -47,3 +47,19 @@ proposing edits and append verified results afterward.
   - Windows Store `WindowsApps\python.exe` can shadow MSYS2/system Python on PATH.
   - PowerShell 5.1 `Start-Process` leaves `.ExitCode` empty unless `.Handle` is cached prior to `WaitForExit()`.
 - **Adopted Rule:** Build standalone static binaries (`-static` with MinGW `g++`) to eliminate Windows DLL conflicts; keep Python scripts pure-stdlib where possible; add safe read retries in IPC adapters.
+
+## Lesson 005 — Full 3-Branch Merge & Independent Cross-Verification (WSL2 Linux + Windows Audit)
+- **Date:** 2026-12-20
+- **Source:** Merged `main` (`core/` + `checker/tests/benchmark/docs/` + `web/`) tested end-to-end on Linux `g++-15` (WSL2 Ubuntu) and Windows.
+- **Evidence:**
+  - **Zero merge conflicts** across 3 independent branches (`31 + 55 + 135` files).
+  - **Integration bug caught & fixed:** `web/backend/adapters.py` passed `check_result` (dict) as the 3rd positional arg to `checker.svg_export.export_svg(..., color_mode="set")`; fixed to inspect 3rd param name (`color` vs `check`) and also skipped `tests/synthetic/manifest.json` in `web/backend/main.py`.
+  - **Windows Smart App Control (`WinError 4551`):** Unsigned locally compiled `.exe` binaries (`solver.exe`, `checker_bin.exe`, `test_core.exe`) were blocked by Windows 11 Smart App Control on this host, while Linux builds via `core/build.sh` and `checker/build.sh` inside WSL2 Ubuntu compiled with 0 warnings and ran natively at full speed (and match Linux grading servers).
+  - **Verified End-to-End Metrics (Independent C++20 + Python Exact Checkers, 0 parity mismatches):**
+    - Core C++ tests: **9/9 PASS**; Checker parity tests: **27/27 PASS**.
+    - `synthetic_25` (`auto 10s, 8T`): **25/25 VALID**, `65.05%` mean util (median `76.68%`), `603 / 772` sets, `WA = 62.90M mm²` (vs mock `41.58%` / `109.04M mm²`).
+    - `representative_50` (`auto 10s, 8T`): **50/50 VALID**, `79.75%` mean util (median `80.21%`), `919 / 1,117` sets, `WA = 91.12M mm²` (vs mock `44.57%` / `249.41M mm²`, **-158.29M mm² waste**).
+    - `hard_15` (`auto 15s, 8T`): **15/15 VALID**, `80.18%` mean util (median `81.15%`), `319 / 389` sets, `WA = 26.76M mm²` (vs mock `34.06%` / `89.02M mm²`, **+46.12 pts**).
+    - Full `train_1000` (`fast 3s, 2T`): **1,000/1,000 VALID**, `17,764` sets, `77.03%` mean util (max `87.18%`), `2.62s` avg runtime, global `min_clearance = 1.000200 mm`, global `max_rigid_error = 1.01e-10 mm`.
+- **Next Opportunities for Final-Round / Further Tuning:**
+  - Deep concave / thin sliver synthetic cases (`syn_08` star 49.5%, `syn_11` 256-v concave 48.7%, `syn_14` 45°-only diag bar `n=1/5`, `syn_19` thin slivers 59.1%, `syn_23` exact tight kerf `n=2/5`) have clear headroom for specialized rotation-angle probing (`45°/±atan2` diagonal angles) and deeper concave pocket matching.

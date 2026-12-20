@@ -9,6 +9,8 @@ DIST_DIR="$FRONTEND_DIR/dist"
 
 if [ -x "$WEB_DIR/.venv/bin/python" ]; then
   PYTHON_BIN="$WEB_DIR/.venv/bin/python"
+elif [ -x "$REPO_ROOT/.venv_wsl/bin/python" ]; then
+  PYTHON_BIN="$REPO_ROOT/.venv_wsl/bin/python"
 elif command -v python3 >/dev/null 2>&1; then
   PYTHON_BIN="$(command -v python3)"
 else

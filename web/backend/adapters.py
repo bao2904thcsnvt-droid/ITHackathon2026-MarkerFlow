@@ -331,11 +331,13 @@ def run_export_svg(
                 finally:
                     tmp_path.unlink(missing_ok=True)
             else:
-                res = (
-                    native_svg(input_data, output_data, check_result)
-                    if len(params) >= 3
-                    else native_svg(input_data, output_data)
-                )
+                third_name = params[2].name.lower() if len(params) >= 3 else ""
+                if len(params) >= 3 and ("check" in third_name or "result" in third_name):
+                    res = native_svg(input_data, output_data, check_result)
+                elif len(params) >= 3 and "color" in third_name:
+                    res = native_svg(input_data, output_data, color_mode="set")
+                else:
+                    res = native_svg(input_data, output_data)
                 if isinstance(res, str) and "<svg" in res:
                     return res
         except Exception:

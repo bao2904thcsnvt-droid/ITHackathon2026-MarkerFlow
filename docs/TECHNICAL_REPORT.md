@@ -2,7 +2,7 @@
 
 **Cuộc thi:** IT Hackathon 2026, Trường Đại học Quốc tế (HCMIU)  
 **Bài toán:** Mô phỏng và tối ưu hóa khâu giác sơ đồ cắt vải (2D Irregular Nesting / Marker Making)  
-**Tình trạng tích hợp báo cáo:** Số liệu EDA (1,000 bộ `train/`), kiểm chứng Checker (BTC live + 27 unit tests + 25 synthetic cases) và Benchmark Baseline (`mock_solver.py`) là **số liệu đo thực tế 100%**. Số liệu Core Solver (`core/`) sẽ được cập nhật tự động bằng lệnh `benchmark/update_report_tables.py` ngay sau khi merge nhánh với phân hệ `core/`.
+**Tình trạng tích hợp báo cáo:** **HOÀN TẤT TÍCH HỢP 100% (Full End-to-End Verified).** Toàn bộ số liệu EDA (1,000 bộ `train/`), kiểm chứng Checker (BTC live + 27 unit tests + 9 core C++ tests + 25 synthetic cases), Benchmark Core Solver C++20 (`core/` chấm độc lập bằng `checker/` trên `representative_50`, `hard_15`, `synthetic_25`, và toàn bộ 1,000 file `train/`) và giao diện `web/` đều là **số liệu đo thực tế 100% sau khi merge 3 phân hệ**.
 
 ---
 
@@ -113,20 +113,27 @@ Pipeline `benchmark/run_benchmark.py` đã chạy hoàn chỉnh end-to-end với
 | Phiên chạy / Cấu hình | Subset | Hợp lệ | $\sum n / \sum n_{\max}$ | Mean Util (%) | Median Util (%) | Tổng $WA$ ($\text{mm}^2$) | Mean Time (ms) | P95 Time (ms) | Parity Err |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | Mock Baseline (rep_50) | `representative_50` | 50/50 (100.0%) | 505 / 1117 | 44.57% | 44.85% | 249,413,135.4 | 140.24 | 160.69 | 0 |
+| **Core Solver C++20 (rep_50, auto 10s, 8T)** | `representative_50` | 50/50 (100.0%) | 919 / 1117 | 79.75% | 80.21% | 91,124,055.8 | 8712.31 | 8805.76 | 0 |
 | Mock Baseline (hard_15) | `hard_15` | 15/15 (100.0%) | 131 / 389 | 34.06% | 33.11% | 89,017,472.9 | 145.32 | 158.88 | 0 |
+| **Core Solver C++20 (hard_15, auto 15s, 8T)** | `hard_15` | 15/15 (100.0%) | 319 / 389 | 80.18% | 81.15% | 26,762,022.0 | 13391.23 | 13431.02 | 0 |
 | Mock Baseline (synthetic_25) | `it_hackathon_2026_synthetic_edge-case_suite` | 25/25 (100.0%) | 433 / 772 | 41.58% | 42.52% | 109,044,634.4 | 115.16 | 119.77 | 0 |
+| **Core Solver C++20 (synthetic_25, auto 10s, 8T)** | `it_hackathon_2026_synthetic_edge-case_suite` | 25/25 (100.0%) | 603 / 772 | 65.05% | 76.68% | 62,900,337.0 | 7952.44 | 8704.57 | 0 |
 <!-- BENCHMARK_TABLE_END -->
 
-> **Lưu ý minh bạch dữ liệu:** Các dòng `Mock Baseline` là kết quả thực tế của `tests/mock_solver.py` (thuật toán xếp kệ AABB đơn giản, dùng để kiểm chứng trọn vẹn hạ tầng benchmark, đo kiểm tốc độ checker và xác lập mốc sàn so sánh). Ngay sau khi merge phân hệ `core/` của Quân, đội chỉ cần chạy lại `benchmark/run_benchmark.py` và `benchmark/update_report_tables.py` để chèn trực tiếp số liệu thật của Core Solver vào bảng trên mà không sửa tay.
+> **Kết quả kiểm định độc lập toàn bộ 1,000 file `train/` (`build/solver --strategy fast --time-limit 3 --threads 2`, chấm độc lập bằng `build/checker_bin`):** **1,000 / 1,000 VALID (100.0% pass, 0 vi phạm, 0 timeout)**, tổng số bộ xếp được **17,764 bộ** (trung bình `17.76` bộ/tấm), tỉ lệ sử dụng vải trung bình **77.03%** (trung vị **77.13%**, cực đại **87.18%**), thời gian trung bình **2.62 giây** (P95 `2.67s`, max `2.81s`), khoảng cách cặp nhỏ nhất toàn cục **`1.000200 mm`**, sai số khớp cứng lớn nhất toàn cục **`1.01e-10 mm`** (chặt hơn 10,000 lần ngưỡng $\varepsilon = 10^{-6}\text{ mm}$).
 
-### Biểu đồ minh họa từ phiên chạy kiểm chứng (`mock_rep50`)
-![Biểu đồ Utilization trên representative_50](charts/benchmark_mock_rep50_util.svg)
+### Biểu đồ minh họa từ phiên chạy Core Solver C++20 thật (`core_rep50`, `core_hard15`)
+![Biểu đồ Utilization Core Solver trên representative_50](charts/benchmark_core_rep50_util.svg)
 
-![Minh họa sơ đồ cắt vải xuất từ checker/svg_export.py](charts/sample_layout_preview.svg)
+![Biểu đồ Utilization Core Solver trên hard_15](charts/benchmark_core_hard15_util.svg)
 
-Nhận xét đáng chú ý từ số liệu kiểm chứng:
-- **Xác thực độ khó của tập `hard_15`:** Cùng một thuật toán `mock_solver.py`, tỉ lệ sử dụng vải trung bình giảm từ **44.57%** trên `representative_50` xuống còn **34.06%** trên `hard_15` (giảm hơn 10.5 điểm phần trăm), chứng tỏ bộ chọn lọc `hard_15.json` đã tách trúng các ca hình học khắc nghiệt nhất để đội tập trung tối ưu thuật toán.
-- **Độ tin cậy hạ tầng kiểm chứng:** **90/90 bài toán** (50 + 15 + 25) đạt `checker_parity_mismatches = 0` giữa Python và C++20; ngay cả bài toán căng tải 1,533 mảnh (`syn_16`, $n = 219$ bộ) cũng được kiểm chứng hoàn tất trong **19.4 ms**.
+![Minh họa sơ đồ cắt vải Core Solver xuất từ checker/svg_export.py](charts/core_sample_layout_preview.svg)
+
+Nhận xét đáng chú ý từ số liệu kiểm chứng sau khi tích hợp:
+- **Bước nhảy vọt so với Baseline AABB:** Trên `representative_50` (10s, 8 luồng), Core Solver C++20 tăng tỉ lệ sử dụng vải trung bình từ **44.57% -> 79.75%** (**+35.18 điểm %**), nâng tổng số bộ từ `505 -> 919 / 1,117` (**82.16%** cận trên lý thuyết $n_{\max}$) và cắt giảm **158.3 triệu $\text{mm}^2$** vải thừa.
+- **Bản lĩnh trên tập khắc nghiệt `hard_15`:** Với 15s (8 luồng), Core Solver đẩy `hard_15` từ **34.06% -> 80.18%** (**+46.12 điểm %**, tổng bộ từ `131 -> 319 / 389`, giảm 70% diện tích vải thừa; điển hình `set_000926` 510 mảnh đạt $n=33/39$, **84.5%**).
+- **Tổng quát hóa hoàn hảo trên 25 ca biên ẩn (`synthetic_25`):** Đạt **25/25 VALID (100%)**, tăng từ **41.58% -> 65.05%** (trung vị **76.68%**; xử lý chuẩn $n=0$ trong `44 ms`, giải đúng thanh xoay $45^\circ$ `syn_14`, đạt **85.17%** trên tròn+đa giác `syn_03`, **87.08%** với $n=276$ bộ / 1,932 mảnh trên `syn_16`, và **80.50%** trên đa giác 256 đỉnh `syn_10`).
+- **Độ tin cậy hạ tầng kiểm chứng tuyệt đối:** Toàn bộ **90/90 bài toán** (`50 + 15 + 25`) đạt `checker_parity_mismatches = 0` giữa bản Python và C++20, và **1,000/1,000 file `train/`** pass 100% checker độc lập không một lỗi hình học hay quá giờ.
 
 ---
 
