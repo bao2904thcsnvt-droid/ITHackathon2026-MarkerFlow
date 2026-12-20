@@ -23,6 +23,7 @@ void print_usage(const char* prog) {
               << " [--threads <int, default 0=auto>]"
               << " [--seed <int, default 42>]"
               << " [--strategy <auto|fast|block|gls, default auto>]"
+              << " [--rotation-mode <free|ortho90, default free>]"
               << " [--progress-jsonl <path>]"
               << " [--quiet]\n";
 }
@@ -32,6 +33,18 @@ bool parse_strategy(const std::string& s, nesting::StrategyMode& out) {
     if (s == "fast") { out = nesting::StrategyMode::Fast; return true; }
     if (s == "block") { out = nesting::StrategyMode::Block; return true; }
     if (s == "gls") { out = nesting::StrategyMode::Gls; return true; }
+    return false;
+}
+
+bool parse_rotation_mode(const std::string& s, nesting::RotationMode& out) {
+    if (s == "free" || s == "continuous" || s == "360") {
+        out = nesting::RotationMode::Free;
+        return true;
+    }
+    if (s == "ortho90" || s == "90" || s == "orthogonal") {
+        out = nesting::RotationMode::Ortho90;
+        return true;
+    }
     return false;
 }
 
@@ -64,6 +77,12 @@ int main(int argc, char** argv) {
             std::string s = need_val(arg);
             if (!parse_strategy(s, cfg.strategy)) {
                 std::cerr << "Error: unknown strategy '" << s << "' (use auto|fast|block|gls)\n";
+                return 2;
+            }
+        } else if (arg == "--rotation-mode") {
+            std::string r = need_val(arg);
+            if (!parse_rotation_mode(r, cfg.rotation_mode)) {
+                std::cerr << "Error: unknown rotation mode '" << r << "' (use free|ortho90)\n";
                 return 2;
             }
         } else if (arg == "--progress-jsonl") {

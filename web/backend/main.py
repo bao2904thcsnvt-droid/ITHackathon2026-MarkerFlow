@@ -88,6 +88,7 @@ class JobState:
     input_path: Path
     output_path: Path
     progress_path: Path
+    rotation_mode: str = "free"
     created_at: float = field(default_factory=time.time)
     started_monotonic: float = field(default_factory=time.monotonic)
     elapsed_ms: int = 0
@@ -312,7 +313,12 @@ async def _monitor_job(job: JobState) -> None:
 
         # Run Exact Checker (in thread pool so event loop stays responsive)
         output_payload = {"placements": job.latest_placements}
-        check_res = await asyncio.to_thread(run_check_solution, job.input_data, output_payload)
+        check_res = await asyncio.to_thread(
+            run_check_solution,
+            job.input_data,
+            output_payload,
+            job.rotation_mode,
+        )
         job.check_result = check_res
         job.best_n = int(check_res.get("n", 0))
         job.elapsed_ms = int((time.monotonic() - job.started_monotonic) * 1000)
@@ -461,6 +467,7 @@ async def api_create_job(request: Request) -> Dict[str, Any]:
     time_limit: float = 15.0
     threads: int = min(4, os.cpu_count() or 4)
     strategy: str = "auto"
+    rotation_mode: str = "free"
     seed: int = 42
 
     if "multipart/form-data" in content_type:
@@ -482,6 +489,8 @@ async def api_create_job(request: Request) -> Dict[str, Any]:
             threads = int(str(form.get("threads")))
         if form.get("strategy") is not None:
             strategy = str(form.get("strategy"))
+        if form.get("rotation_mode") is not None:
+            rotation_mode = str(form.get("rotation_mode"))
         if form.get("seed") is not None:
             seed = int(str(form.get("seed")))
     else:
@@ -497,6 +506,7 @@ async def api_create_job(request: Request) -> Dict[str, Any]:
         time_limit = float(body.get("time_limit", time_limit))
         threads = int(body.get("threads", threads))
         strategy = str(body.get("strategy", strategy))
+        rotation_mode = str(body.get("rotation_mode", rotation_mode))
         seed = int(body.get("seed", seed))
 
     if input_data is None:
@@ -505,6 +515,8 @@ async def api_create_job(request: Request) -> Dict[str, Any]:
     validated = _validate_input_schema(input_data)
     if strategy not in ("auto", "fast", "block", "gls"):
         strategy = "auto"
+    if rotation_mode not in ("free", "ortho90"):
+        rotation_mode = "free"
     time_limit = max(2.0, min(300.0, time_limit))
     threads = max(1, min(64, threads))
 
@@ -525,6 +537,7 @@ async def api_create_job(request: Request) -> Dict[str, Any]:
         threads=threads,
         seed=seed,
         strategy=strategy,
+        rotation_mode=rotation_mode,
     )
 
     job = JobState(
@@ -536,6 +549,7 @@ async def api_create_job(request: Request) -> Dict[str, Any]:
         time_limit=time_limit,
         threads=threads,
         strategy=strategy,
+        rotation_mode=rotation_mode,
         seed=seed,
         engine=engine_name,
         engine_is_native=is_native,
@@ -555,6 +569,7 @@ async def api_create_job(request: Request) -> Dict[str, Any]:
         "engine_is_native": job.engine_is_native,
         "label": job.label,
         "strategy": job.strategy,
+        "rotation_mode": job.rotation_mode,
         "time_limit": job.time_limit,
         "threads": job.threads,
         "seed": job.seed,

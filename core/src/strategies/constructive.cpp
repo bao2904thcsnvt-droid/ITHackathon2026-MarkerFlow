@@ -322,18 +322,34 @@ bool NestingSheet::find_best_pose_custom(const PieceModel& model,
     std::vector<double> angles;
     angles.reserve(base_angles.size());
     if (opts.prefer_horizontal && model.kind == ShapeKind::Polygon) {
-        // Prioritize horizontal OBB orientations first (great when floor(W / major) wastes height!)
-        double h_angs[4] = {model.obb.angle, normalize_angle(model.obb.angle + kPi),
-                            normalize_angle(model.obb.angle + kPi * 0.5),
-                            normalize_angle(model.obb.angle + kPi * 1.5)};
-        for (int k = 0; k < 2; ++k) {
-            double a_use = (opts.pair_mate_180 && (copy_ordinal & 1)) ? normalize_angle(h_angs[k] + kPi) : h_angs[k];
-            if (ctx_->rotation.is_allowed(a_use)) angles.push_back(a_use);
-        }
-        // Only add vertical angles as fallback if piece doesn't fit horizontally or small piece
-        if (model.area < 0.2 * W_ * W_ * 0.05 || angles.empty()) {
-            for (int k = 2; k < 4; ++k) {
-                if (ctx_->rotation.is_allowed(h_angs[k])) angles.push_back(h_angs[k]);
+        if (!ctx_->rotation.is_continuous()) {
+            // In discrete mode (e.g. ortho90), order allowed orthogonal angles by smallest height first
+            std::vector<std::pair<double, double>> cand;
+            cand.reserve(base_angles.size());
+            for (double a : base_angles) {
+                double a_use = (opts.pair_mate_180 && (copy_ordinal & 1)) ? normalize_angle(a + kPi) : a;
+                if (ctx_->rotation.is_allowed(a_use)) {
+                    AABB b = model.rotated_local_aabb(a_use);
+                    cand.push_back({b.height(), a_use});
+                }
+            }
+            std::stable_sort(cand.begin(), cand.end(),
+                             [](const auto& x, const auto& y) { return x.first < y.first; });
+            for (const auto& kv : cand) angles.push_back(kv.second);
+        } else {
+            // Prioritize horizontal OBB orientations first (great when floor(W / major) wastes height!)
+            double h_angs[4] = {model.obb.angle, normalize_angle(model.obb.angle + kPi),
+                                normalize_angle(model.obb.angle + kPi * 0.5),
+                                normalize_angle(model.obb.angle + kPi * 1.5)};
+            for (int k = 0; k < 2; ++k) {
+                double a_use = (opts.pair_mate_180 && (copy_ordinal & 1)) ? normalize_angle(h_angs[k] + kPi) : h_angs[k];
+                if (ctx_->rotation.is_allowed(a_use)) angles.push_back(a_use);
+            }
+            // Only add vertical angles as fallback if piece doesn't fit horizontally or small piece
+            if (model.area < 0.2 * W_ * W_ * 0.05 || angles.empty()) {
+                for (int k = 2; k < 4; ++k) {
+                    if (ctx_->rotation.is_allowed(h_angs[k])) angles.push_back(h_angs[k]);
+                }
             }
         }
     } else {

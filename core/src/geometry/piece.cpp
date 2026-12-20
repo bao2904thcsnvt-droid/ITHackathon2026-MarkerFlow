@@ -188,7 +188,7 @@ void TransformedPiece::translate(double dx, double dy) {
     }
 }
 
-PieceModel build_piece_model(int type_id, const RawPieceSpec& raw) {
+PieceModel build_piece_model(int type_id, const RawPieceSpec& raw, bool ortho90) {
     PieceModel m;
     m.type_id = type_id;
     m.id = raw.id;
@@ -257,6 +257,13 @@ PieceModel build_piece_model(int type_id, const RawPieceSpec& raw) {
     }
 
     // Build smart prioritized orientations:
+    if (ortho90) {
+        // Strictly orthogonal {0, 90, 180, 270} deg (grain-safe / BTC demo compatible)
+        m.fast_angles = {0.0, kPi, kPi * 0.5, kPi * 1.5};
+        m.medium_angles = m.fast_angles;
+        m.fine_angles = m.fast_angles;
+        return m;
+    }
     // 1) OBB axes (0, 180, 90, 270 relative to OBB)
     add_unique_angle(m.fast_angles, m.obb.angle, 0.02);
     add_unique_angle(m.fast_angles, m.obb.angle + kPi, 0.02);
@@ -296,7 +303,7 @@ PieceModel build_piece_model(int type_id, const RawPieceSpec& raw) {
     return m;
 }
 
-MatedPairModel build_mated_pair_model(const PieceModel& model, double g_safe) {
+MatedPairModel build_mated_pair_model(const PieceModel& model, double g_safe, bool ortho90) {
     MatedPairModel mp;
     mp.source_type = model.type_id;
     mp.single_fill = (model.obb.area > 1e-9) ? (model.area / model.obb.area) : 1.0;
@@ -312,12 +319,13 @@ MatedPairModel build_mated_pair_model(const PieceModel& model, double g_safe) {
     TransformedPiece tpA;
     tpA.update(model, {0.0, 0.0, 0.0});
 
-    // Candidate relative angles: 180 deg, 0 deg, 90/270, and finer bends around 180 deg & 0 deg
-    const double rel_angles[12] = {
+    // Candidate relative angles: strictly {180, 0, 90, 270} in ortho90 mode, or 12 angles in free mode
+    const double rel_angles_all[12] = {
         kPi, 0.0, kPi * 0.5, kPi * 1.5,
         kPi + 0.15, kPi - 0.15, kPi + 0.30, kPi - 0.30,
         kPi + 0.50, kPi - 0.50, 0.25, -0.25
     };
+    const int rel_count = ortho90 ? 4 : 12;
 
     double best_obb_area = std::numeric_limits<double>::infinity();
     Pose best_pose_b{};
@@ -331,7 +339,8 @@ MatedPairModel build_mated_pair_model(const PieceModel& model, double g_safe) {
     TransformedPiece tpB_base;
     TransformedPiece tpB;
 
-    for (double dtheta : rel_angles) {
+    for (int ri = 0; ri < rel_count; ++ri) {
+        const double dtheta = rel_angles_all[ri];
         tpB_base.update(model, {0.0, 0.0, dtheta});
         const double ct = std::cos(dtheta);
         const double st = std::sin(dtheta);
@@ -476,49 +485,62 @@ MatedPairModel build_mated_pair_model(const PieceModel& model, double g_safe) {
     pm.bound_radius = std::sqrt(max_r2);
     pm.obb = geom::compute_min_area_obb(pm.local_hull_ccw);
 
-    add_unique_angle(pm.fast_angles, pm.obb.angle, 0.02);
-    add_unique_angle(pm.fast_angles, pm.obb.angle + kPi, 0.02);
-    add_unique_angle(pm.fast_angles, pm.obb.angle + kPi * 0.5, 0.02);
-    add_unique_angle(pm.fast_angles, pm.obb.angle + kPi * 1.5, 0.02);
+    if (ortho90) {
+        // Every piece in the pair has angle in {0, 90, 180, 270}; rotating the pair by multiples of 90 preserves that!
+        pm.fast_angles = {0.0, kPi, kPi * 0.5, kPi * 1.5};
+        pm.medium_angles = pm.fast_angles;
+        pm.fine_angles = pm.fast_angles;
+    } else {
+        add_unique_angle(pm.fast_angles, pm.obb.angle, 0.02);
+        add_unique_angle(pm.fast_angles, pm.obb.angle + kPi, 0.02);
+        add_unique_angle(pm.fast_angles, pm.obb.angle + kPi * 0.5, 0.02);
+        add_unique_angle(pm.fast_angles, pm.obb.angle + kPi * 1.5, 0.02);
 
-    // Also include top 2 longest convex-hull edge angles (lets mated parallelograms shingle flush!)
-    struct PairEdge { double len; double ang; };
-    std::vector<PairEdge> pedges;
-    for (size_t i = 0; i < pm.local_hull_ccw.size(); ++i) {
-        Vec2 e = pm.local_hull_ccw[(i + 1) % pm.local_hull_ccw.size()] - pm.local_hull_ccw[i];
-        double len = e.norm();
-        if (len > 1e-6) pedges.push_back({len, normalize_angle(-std::atan2(e.y, e.x))});
-    }
-    std::sort(pedges.begin(), pedges.end(),
-              [](const PairEdge& a, const PairEdge& b) { return a.len > b.len; });
-    for (size_t i = 0; i < std::min<size_t>(2, pedges.size()); ++i) {
-        add_unique_angle(pm.fast_angles, pedges[i].ang, 0.05);
-        add_unique_angle(pm.fast_angles, pedges[i].ang + kPi, 0.05);
-    }
+        // Also include top 2 longest convex-hull edge angles (lets mated parallelograms shingle flush!)
+        struct PairEdge { double len; double ang; };
+        std::vector<PairEdge> pedges;
+        for (size_t i = 0; i < pm.local_hull_ccw.size(); ++i) {
+            Vec2 e = pm.local_hull_ccw[(i + 1) % pm.local_hull_ccw.size()] - pm.local_hull_ccw[i];
+            double len = e.norm();
+            if (len > 1e-6) pedges.push_back({len, normalize_angle(-std::atan2(e.y, e.x))});
+        }
+        std::sort(pedges.begin(), pedges.end(),
+                  [](const PairEdge& a, const PairEdge& b) { return a.len > b.len; });
+        for (size_t i = 0; i < std::min<size_t>(2, pedges.size()); ++i) {
+            add_unique_angle(pm.fast_angles, pedges[i].ang, 0.05);
+            add_unique_angle(pm.fast_angles, pedges[i].ang + kPi, 0.05);
+        }
 
-    pm.medium_angles = pm.fast_angles;
-    for (int k = 0; k < 8; ++k) {
-        add_unique_angle(pm.medium_angles, pm.obb.angle + k * (kTwoPi / 8.0), 0.08);
+        pm.medium_angles = pm.fast_angles;
+        for (int k = 0; k < 8; ++k) {
+            add_unique_angle(pm.medium_angles, pm.obb.angle + k * (kTwoPi / 8.0), 0.08);
+        }
+        pm.fine_angles = pm.medium_angles;
     }
-    pm.fine_angles = pm.medium_angles;
 
     mp.pair_piece = std::move(pm);
     mp.beneficial = true;
     return mp;
 }
 
-bool piece_fits_in_sheet(const PieceModel& model, double L, double W, double margin) {
+bool piece_fits_in_sheet(const PieceModel& model, double L, double W, double margin, bool ortho90) {
     const double eff_L = L - 2.0 * margin;
     const double eff_W = W - 2.0 * margin;
     if (eff_L <= 0.0 || eff_W <= 0.0) return false;
     if (model.kind == ShapeKind::Circle) {
         return 2.0 * model.radius <= eff_L && 2.0 * model.radius <= eff_W;
     }
-    // Check OBB first (fast path)
     auto check_angle = [&](double ang) {
         AABB b = model.rotated_local_aabb(ang);
         return b.width() <= eff_L && b.height() <= eff_W;
     };
+    if (ortho90) {
+        const double ortho_angs[4] = {0.0, kPi * 0.5, kPi, kPi * 1.5};
+        for (double a : ortho_angs) {
+            if (check_angle(a)) return true;
+        }
+        return false;
+    }
     for (double a : model.fine_angles) {
         if (check_angle(a)) return true;
     }

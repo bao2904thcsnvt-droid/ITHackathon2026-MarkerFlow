@@ -16,7 +16,9 @@ namespace {
 
 // Procrustes best rigid 2D fit (no reflection!) matching the competition checker:
 // average centroid + complex optimal rotation angle.
-double compute_rigid_transform_error(const std::vector<Vec2>& orig, const std::vector<Vec2>& placed) {
+double compute_rigid_transform_error(const std::vector<Vec2>& orig,
+                                     const std::vector<Vec2>& placed,
+                                     double* out_theta = nullptr) {
     const size_t n = orig.size();
     if (n != placed.size() || n == 0) return 1e9;
 
@@ -44,6 +46,7 @@ double compute_rigid_transform_error(const std::vector<Vec2>& orig, const std::v
     }
     double mag = std::hypot(re, im);
     double theta = (mag > 1e-18) ? std::atan2(im, re) : 0.0;
+    if (out_theta) *out_theta = normalize_angle(theta);
     double cos_t = std::cos(theta);
     double sin_t = std::sin(theta);
 
@@ -66,7 +69,8 @@ VerificationReport verify_solution_exact(const ProblemSpec& spec,
                                          const std::vector<PieceModel>& models,
                                          const Solution& sol,
                                          double required_clearance,
-                                         bool simulate_round_10) {
+                                         bool simulate_round_10,
+                                         const RotationPolicy* rotation_policy) {
     VerificationReport rep;
     rep.n_sets = sol.n_sets;
 
@@ -149,12 +153,21 @@ VerificationReport verify_solution_exact(const ProblemSpec& spec,
                 return rep;
             }
 
-            double rigid_err = compute_rigid_transform_error(raw.vertices, obj.verts);
+            double fitted_theta = 0.0;
+            double rigid_err = compute_rigid_transform_error(raw.vertices, obj.verts, &fitted_theta);
             if (rigid_err > rep.max_rigid_error) rep.max_rigid_error = rigid_err;
             if (rigid_err > kRigidEps) {
                 std::ostringstream oss;
                 oss << "Rigid transform error " << rigid_err << " > " << kRigidEps
                     << " on piece " << raw.id << " set " << item.set_id;
+                rep.error_message = oss.str();
+                return rep;
+            }
+            if (rotation_policy != nullptr && !rotation_policy->is_continuous() &&
+                !rotation_policy->is_allowed(fitted_theta)) {
+                std::ostringstream oss;
+                oss << "Disallowed rotation angle " << (fitted_theta * 180.0 / kPi)
+                    << " deg on piece " << raw.id << " set " << item.set_id;
                 rep.error_message = oss.str();
                 return rep;
             }

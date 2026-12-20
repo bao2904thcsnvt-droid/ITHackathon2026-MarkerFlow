@@ -140,6 +140,7 @@ export interface CompleteEventData {
 }
 
 export type SolverStrategy = 'auto' | 'fast' | 'block' | 'gls';
+export type RotationMode = 'free' | 'ortho90';
 export type ColorMode = 'set' | 'piece';
 export type GridSpacing = 0 | 100 | 500;
 export type WorkspaceMode = 'optimize' | 'verify';
@@ -150,6 +151,7 @@ export interface RunHistoryItem {
   label: string;
   sampleId: string | null;
   strategy: SolverStrategy;
+  rotationMode?: RotationMode;
   timeLimit: number;
   threads: number;
   seed: number;

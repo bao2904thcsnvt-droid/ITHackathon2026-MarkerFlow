@@ -218,7 +218,7 @@ def _build_edges(
 def _fit_rigid_polygon(
     spec: _PieceSpec,
     submitted: list[tuple[float, float]],
-) -> tuple[list[tuple[float, float]], float, tuple[float, float], str]:
+) -> tuple[list[tuple[float, float]], float, tuple[float, float], str, float]:
     """Find best rotation+translation (no reflection, no scaling) from spec.vertices to submitted."""
     m = len(submitted)
     qx_bar = sum(p[0] for p in submitted) / m
@@ -264,7 +264,7 @@ def _fit_rigid_polygon(
             else:
                 hint = " (vertex order shift or shape distortion)"
 
-    return fitted, max_err, worst_pt, hint
+    return fitted, max_err, worst_pt, hint, theta
 
 
 def _point_to_segment_dist2(
@@ -480,7 +480,21 @@ def _make_error(
     }
 
 
-def check_solution(input_data: dict[str, Any], output_data: dict[str, Any]) -> dict[str, Any]:
+def _is_ortho90_angle(theta: float, tol_rad: float = 1e-5) -> bool:
+    """Return True if theta (rad) is a multiple of 90 degrees (pi/2) within tol_rad."""
+    two_pi = 2.0 * math.pi
+    a = theta % two_pi
+    for target in (0.0, 0.5 * math.pi, math.pi, 1.5 * math.pi, two_pi):
+        if abs(a - target) <= tol_rad:
+            return True
+    return False
+
+
+def check_solution(
+    input_data: dict[str, Any],
+    output_data: dict[str, Any],
+    rotation_mode: str = "free",
+) -> dict[str, Any]:
     """Validate a layout solution against official IT Hackathon 2026 exact vector rules.
 
     All-or-nothing scoring matches the official BTC web checker:
@@ -708,7 +722,7 @@ def check_solution(input_data: dict[str, Any], output_data: dict[str, Any]) -> d
                 )
                 continue
 
-            fitted_verts, rigid_err, worst_pt, hint = _fit_rigid_polygon(spec, submitted)
+            fitted_verts, rigid_err, worst_pt, hint, fitted_theta = _fit_rigid_polygon(spec, submitted)
             if rigid_err > max_rigid_error:
                 max_rigid_error = rigid_err
             if rigid_err > EPS:
@@ -720,6 +734,18 @@ def check_solution(input_data: dict[str, Any], output_data: dict[str, Any]) -> d
                         [idx],
                         f"Polygon '{pid}' (set {sid}, idx {idx}) max vertex error {rigid_err:.9f} mm > {EPS:g} mm{hint}.",
                         [worst_pt[0], worst_pt[1]],
+                    )
+                )
+            if rotation_mode == "ortho90" and not _is_ortho90_angle(fitted_theta):
+                deg = math.degrees(fitted_theta) % 360.0
+                invalid_sets.add(sid)
+                errors.append(
+                    _make_error(
+                        "ROTATION_POLICY_VIOLATION",
+                        [sid],
+                        [idx],
+                        f"Polygon '{pid}' (set {sid}, idx {idx}) angle {deg:.4f} deg violates ortho90 policy {{0,90,180,270}}.",
+                        [fitted_verts[0][0], fitted_verts[0][1]],
                     )
                 )
 
@@ -927,6 +953,12 @@ def _main(argv: list[str] | None = None) -> int:
     parser.add_argument("--input", required=True, help="Path to problem input JSON.")
     parser.add_argument("--output", required=True, help="Path to solver output JSON.")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Print result as JSON.")
+    parser.add_argument(
+        "--rotation-mode",
+        choices=["free", "ortho90"],
+        default="free",
+        help="Rotation policy to enforce: free (continuous 0..360 deg) or ortho90 ({0,90,180,270} deg).",
+    )
     args = parser.parse_args(argv)
 
     with open(args.input, "r", encoding="utf-8") as f:
@@ -934,7 +966,7 @@ def _main(argv: list[str] | None = None) -> int:
     with open(args.output, "r", encoding="utf-8") as f:
         output_data = json.load(f)
 
-    result = check_solution(input_data, output_data)
+    result = check_solution(input_data, output_data, rotation_mode=args.rotation_mode)
 
     if args.as_json:
         print(json.dumps(result, ensure_ascii=False, indent=2))

@@ -5,12 +5,15 @@ import {
   ChevronUp,
   Cpu,
   Download,
+  Factory,
   FileCode2,
   FileJson,
   History,
   Layers,
   Moon,
   Play,
+  RotateCw,
+  Scale,
   Search,
   ShieldCheck,
   Sliders,
@@ -32,7 +35,9 @@ import {
   verifyFiles,
 } from './api';
 import { CadViewport, type CadViewportHandle } from './components/CadViewport';
+import { ComplianceModal } from './components/ComplianceModal';
 import { ConstraintsPanel } from './components/ConstraintsPanel';
+import { FactoryRoiPanel } from './components/FactoryRoiPanel';
 import { KpiBanner } from './components/KpiBanner';
 import { LiveTelemetryChart } from './components/LiveTelemetryChart';
 import { PieceGallery } from './components/PieceGallery';
@@ -49,6 +54,7 @@ import type {
   MarkerInput,
   Placement,
   ProgressEventData,
+  RotationMode,
   RunHistoryItem,
   SampleMeta,
   SolverStrategy,
@@ -73,8 +79,9 @@ export default function App() {
   const [isDark, setIsDark] = useState(true);
   const [mode, setMode] = useState<WorkspaceMode>('optimize');
   const [leftTab, setLeftTab] = useState<'controls' | 'gallery' | 'constraints'>('controls');
-  const [bottomTab, setBottomTab] = useState<'telemetry' | 'history' | 'logs'>('telemetry');
+  const [bottomTab, setBottomTab] = useState<'telemetry' | 'history' | 'roi' | 'logs'>('telemetry');
   const [bottomExpanded, setBottomExpanded] = useState(true);
+  const [complianceOpen, setComplianceOpen] = useState(false);
 
   // System & samples
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
@@ -92,6 +99,7 @@ export default function App() {
 
   // Solver parameters
   const [strategy, setStrategy] = useState<SolverStrategy>('auto');
+  const [rotationMode, setRotationMode] = useState<RotationMode>('free');
   const [timeLimit, setTimeLimit] = useState<number>(8);
   const [threads, setThreads] = useState<number>(4);
   const [seed, setSeed] = useState<number>(42);
@@ -273,6 +281,7 @@ export default function App() {
     const snapshotLabel = activeLabel;
     const snapshotSampleId = selectedSampleId || null;
     const snapshotStrategy = strategy;
+    const snapshotRotationMode = rotationMode;
     const snapshotTimeLimit = timeLimit;
     const snapshotThreads = threads;
     const snapshotSeed = seed;
@@ -287,12 +296,13 @@ export default function App() {
         time_limit: snapshotTimeLimit,
         threads: snapshotThreads,
         strategy: snapshotStrategy,
+        rotation_mode: snapshotRotationMode,
         seed: snapshotSeed,
       });
 
       setActiveJobId(created.job_id);
       appendLog(
-        `Started Job #${created.job_id} [${created.engine}] strategy=${snapshotStrategy}, limit=${snapshotTimeLimit}s, threads=${snapshotThreads}, seed=${snapshotSeed}`,
+        `Started Job #${created.job_id} [${created.engine}] strategy=${snapshotStrategy}, rot=${snapshotRotationMode}, limit=${snapshotTimeLimit}s, threads=${snapshotThreads}, seed=${snapshotSeed}`,
       );
 
       const es = new EventSource(`/api/jobs/${encodeURIComponent(created.job_id)}/stream`);
@@ -353,9 +363,10 @@ export default function App() {
           const item: RunHistoryItem = {
             id: data.job_id,
             timestamp: new Date().toLocaleTimeString('en-GB', { hour12: false }),
-            label: snapshotLabel,
+            label: `${snapshotLabel} [${snapshotRotationMode === 'ortho90' ? '90°' : '360°'}]`,
             sampleId: snapshotSampleId,
             strategy: snapshotStrategy,
+            rotationMode: snapshotRotationMode,
             timeLimit: snapshotTimeLimit,
             threads: snapshotThreads,
             seed: snapshotSeed,
@@ -391,6 +402,7 @@ export default function App() {
     appendLog,
     inputData,
     isSolving,
+    rotationMode,
     seed,
     selectedSampleId,
     strategy,
@@ -643,6 +655,16 @@ export default function App() {
 
           <button
             type="button"
+            onClick={() => setComplianceOpen(true)}
+            className="hidden xl:flex items-center gap-1 rounded-md border border-violet-500/40 bg-violet-500/10 px-2 py-1 text-[10.5px] font-semibold text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 transition"
+            title="Responsible AI, Zero-PII Offline Security & Third-Party License Disclosure (Điều 10–11)"
+          >
+            <Scale className="w-3.5 h-3.5" />
+            AI &amp; Privacy
+          </button>
+
+          <button
+            type="button"
             disabled={!canExport}
             onClick={handleExportJson}
             className={`flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
@@ -870,6 +892,63 @@ export default function App() {
                         })}
                       </div>
 
+                      {/* Dual Rotation Policy Switcher */}
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--cad-text-muted)' }}>
+                          <span className="flex items-center gap-1">
+                            <RotateCw className="w-3 h-3 text-cyan-400" />
+                            Rotation Mode
+                          </span>
+                          <span className="font-mono-cad text-[9.5px] text-emerald-500">
+                            {rotationMode === 'ortho90' ? 'BTC WEB / GRAIN' : 'SPEC [0, 360°)'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isSolving}
+                            onClick={() => setRotationMode('free')}
+                            className={`text-left rounded-lg border px-2.5 py-1.5 transition ${
+                              rotationMode === 'free'
+                                ? 'border-cyan-400 bg-cyan-500/15 ring-1 ring-cyan-400/35'
+                                : 'hover:border-cyan-500/40'
+                            }`}
+                            style={{
+                              backgroundColor: rotationMode === 'free' ? undefined : 'var(--cad-panel-alt)',
+                              borderColor: rotationMode === 'free' ? undefined : 'var(--cad-border-subtle)',
+                            }}
+                          >
+                            <div className={`text-xs font-semibold ${rotationMode === 'free' ? 'text-cyan-400' : ''}`}>
+                              360° Free
+                            </div>
+                            <div className="text-[10px]" style={{ color: 'var(--cad-text-muted)' }}>
+                              Continuous Spec
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSolving}
+                            onClick={() => setRotationMode('ortho90')}
+                            className={`text-left rounded-lg border px-2.5 py-1.5 transition ${
+                              rotationMode === 'ortho90'
+                                ? 'border-emerald-400 bg-emerald-500/15 ring-1 ring-emerald-400/35'
+                                : 'hover:border-emerald-500/40'
+                            }`}
+                            style={{
+                              backgroundColor: rotationMode === 'ortho90' ? undefined : 'var(--cad-panel-alt)',
+                              borderColor: rotationMode === 'ortho90' ? undefined : 'var(--cad-border-subtle)',
+                            }}
+                          >
+                            <div className={`text-xs font-semibold ${rotationMode === 'ortho90' ? 'text-emerald-400' : ''}`}>
+                              90° Ortho
+                            </div>
+                            <div className="text-[10px]" style={{ color: 'var(--cad-text-muted)' }}>
+                              BTC Demo / Grain
+                            </div>
+                          </button>
+                        </div>
+                      </div>
+
                       {/* Time Limit Slider */}
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-[11px]">
@@ -991,7 +1070,14 @@ export default function App() {
                   />
                 )}
 
-                {leftTab === 'constraints' && <ConstraintsPanel summary={summary} />}
+                {leftTab === 'constraints' && (
+                  <ConstraintsPanel
+                    summary={summary}
+                    rotationMode={rotationMode}
+                    isSolving={isSolving}
+                    onRotationModeChange={setRotationMode}
+                  />
+                )}
               </div>
             </>
           ) : (
@@ -1077,6 +1163,21 @@ export default function App() {
                 >
                   <History className="w-3.5 h-3.5" />
                   Run History &amp; A/B Compare ({history.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBottomTab('roi');
+                    setBottomExpanded(true);
+                  }}
+                  className={`flex items-center gap-1.5 rounded px-2.5 py-1 transition-colors ${
+                    bottomTab === 'roi' && bottomExpanded
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white'
+                  }`}
+                >
+                  <Factory className="w-3.5 h-3.5" />
+                  Factory ROI (PPJ)
                 </button>
                 <button
                   type="button"
@@ -1206,6 +1307,14 @@ export default function App() {
                   />
                 )}
 
+                {bottomTab === 'roi' && (
+                  <FactoryRoiPanel
+                    summary={summary}
+                    checkResult={checkResult}
+                    liveUtilization={liveUtil}
+                  />
+                )}
+
                 {bottomTab === 'logs' && (
                   <div
                     className="h-full overflow-y-auto rounded-lg border p-2 font-mono-cad text-[11px] space-y-0.5"
@@ -1230,6 +1339,7 @@ export default function App() {
           </div>
         </div>
       </div>
+      <ComplianceModal open={complianceOpen} onClose={() => setComplianceOpen(false)} />
     </div>
   );
 }

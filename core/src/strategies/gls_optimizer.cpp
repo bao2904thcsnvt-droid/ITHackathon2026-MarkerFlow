@@ -391,7 +391,7 @@ public:
             try_pose({cur_pose.x - sx * s1, cur_pose.y + cx * s1, cur_pose.theta}, temp);
             try_pose({cur_pose.x + sx * s1, cur_pose.y - cx * s1, cur_pose.theta}, temp);
 
-            // Continuous angle refinement around best translated point
+            // Continuous angle refinement (free mode) or exact discrete orthogonal flips (ortho90 mode)
             if (can_rot) {
                 double a_scale = (cur_u < 0.5) ? 0.012 : ((cur_u < 4.0) ? 0.05 : 0.18);
                 Pose anchor = best_p;
@@ -399,6 +399,15 @@ public:
                 try_pose({anchor.x, anchor.y, normalize_angle(anchor.theta - a_scale)});
                 if ((iter & 3) == 0) {
                     try_pose({anchor.x, anchor.y, normalize_angle(anchor.theta + kPi)});
+                }
+            } else if (is_poly && !ctx_.rotation.is_continuous() && (iter & 3) == 0) {
+                Pose anchor = best_p;
+                const double steps[3] = {kPi, kPi * 0.5, kPi * 1.5};
+                for (double ds : steps) {
+                    double cand_ang = normalize_angle(anchor.theta + ds);
+                    if (ctx_.rotation.is_allowed(cand_ang)) {
+                        try_pose({anchor.x, anchor.y, cand_ang});
+                    }
                 }
             }
 

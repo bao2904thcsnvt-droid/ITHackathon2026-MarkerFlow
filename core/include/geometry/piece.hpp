@@ -93,12 +93,12 @@ struct MatedPairModel {
 };
 
 // Build preprocessed PieceModel from RawPieceSpec.
-PieceModel build_piece_model(int type_id, const RawPieceSpec& raw);
+PieceModel build_piece_model(int type_id, const RawPieceSpec& raw, bool ortho90 = false);
 
 // Precompute tightest 2-piece mated pair for a piece model (returns beneficial=true if OBB fill improves >= 2.5%).
-MatedPairModel build_mated_pair_model(const PieceModel& model, double g_safe);
+MatedPairModel build_mated_pair_model(const PieceModel& model, double g_safe, bool ortho90 = false);
 
-// Check if a piece fits inside [margin, L - margin] x [margin, W - margin] at any rotation.
-bool piece_fits_in_sheet(const PieceModel& model, double L, double W, double margin);
+// Check if a piece fits inside [margin, L - margin] x [margin, W - margin] at any allowed rotation.
+bool piece_fits_in_sheet(const PieceModel& model, double L, double W, double margin, bool ortho90 = false);
 
 } // namespace nesting

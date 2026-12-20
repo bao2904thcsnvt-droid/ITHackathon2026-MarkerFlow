@@ -489,6 +489,72 @@ void test_verifier_strict_checks() {
     pass_test("test_verifier_strict_checks (rigid, flip, set_id 1..n, clearance)");
 }
 
+void test_ortho90_rotation_mode() {
+    // 1. Mixed concave L-shape + circle under Ortho90 mode: every polygon must have angle in {0, 90, 180, 270} deg
+    ProblemSpec spec;
+    spec.L = 1200.0;
+    spec.W = 600.0;
+    RawPieceSpec lshape;
+    lshape.id = "L1";
+    lshape.quantity = 2;
+    lshape.kind = ShapeKind::Polygon;
+    lshape.vertices = {{0,0}, {180,0}, {180,55}, {55,55}, {55,160}, {0,160}};
+    RawPieceSpec circ;
+    circ.id = "C1";
+    circ.quantity = 1;
+    circ.kind = ShapeKind::Circle;
+    circ.radius = 40.0;
+    spec.pieces = {lshape, circ};
+
+    SolverConfig cfg;
+    cfg.output_path = "build/test_ortho90_out.json";
+    cfg.time_limit_sec = 2.0;
+    cfg.threads = 2;
+    cfg.strategy = StrategyMode::Auto;
+    cfg.rotation_mode = RotationMode::Ortho90;
+    cfg.quiet = true;
+
+    auto res = solve_problem(spec, cfg);
+    CHECK(res.verified && res.best_solution.n_sets >= 4, "Ortho90 should pack >= 4 valid sets on L1+C1");
+
+    RotationPolicy ortho_pol;
+    ortho_pol.set_discrete_angles({0.0, kPi * 0.5, kPi, kPi * 1.5});
+    for (const auto& it : res.best_solution.items) {
+        if (spec.pieces[it.piece_type].kind == ShapeKind::Polygon) {
+            CHECK(ortho_pol.is_allowed(it.pose.theta), "Every polygon in Ortho90 mode must use {0,90,180,270} deg");
+        }
+    }
+
+    // 2. Diagonal-only bar (length 1150, width 40 in 1000x1000 square): fits at 45 deg in Free, must return n=0 in Ortho90!
+    ProblemSpec diag;
+    diag.L = 1000.0;
+    diag.W = 1000.0;
+    RawPieceSpec bar;
+    bar.id = "DIAG_BAR";
+    bar.quantity = 1;
+    bar.kind = ShapeKind::Polygon;
+    bar.vertices = {{0,0}, {1150,0}, {1150,40}, {0,40}};
+    diag.pieces = {bar};
+
+    SolverConfig cfg_ortho = cfg;
+    cfg_ortho.output_path = "build/test_ortho90_diag_out.json";
+    cfg_ortho.time_limit_sec = 1.0;
+    auto r_ortho = solve_problem(diag, cfg_ortho);
+    CHECK(r_ortho.verified && r_ortho.best_solution.n_sets == 0, "Diagonal-only bar must return n=0 in Ortho90 mode");
+
+    SolverConfig cfg_free = cfg_ortho;
+    cfg_free.rotation_mode = RotationMode::Free;
+    cfg_free.output_path = "build/test_free_diag_out.json";
+    auto r_free = solve_problem(diag, cfg_free);
+    CHECK(r_free.verified && r_free.best_solution.n_sets >= 1, "Diagonal-only bar must fit n>=1 in Free 360 mode");
+
+    std::remove("build/test_ortho90_out.json");
+    std::remove("build/test_ortho90_diag_out.json");
+    std::remove("build/test_free_diag_out.json");
+
+    pass_test("test_ortho90_rotation_mode (discrete 90-deg lock + diagonal-bar contrast)");
+}
+
 } // namespace
 
 int main() {
@@ -502,6 +568,7 @@ int main() {
     test_collinear_vertices();
     test_single_thread_and_strategies();
     test_verifier_strict_checks();
+    test_ortho90_rotation_mode();
 
     std::cout << "\nSummary: " << g_passed << " passed, " << g_failed << " failed.\n";
     return (g_failed == 0) ? 0 : 1;

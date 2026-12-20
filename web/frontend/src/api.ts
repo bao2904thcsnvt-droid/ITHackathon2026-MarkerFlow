@@ -3,6 +3,7 @@ import type {
   InputSummary,
   MarkerInput,
   MarkerOutput,
+  RotationMode,
   SampleMeta,
   SolverStrategy,
   SystemInfo,
@@ -64,6 +65,7 @@ export async function startSolverJob(params: {
   time_limit: number;
   threads: number;
   strategy: SolverStrategy;
+  rotation_mode?: RotationMode;
   seed: number;
 }): Promise<{
   job_id: string;

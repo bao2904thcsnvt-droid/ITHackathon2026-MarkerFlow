@@ -113,11 +113,12 @@ Pipeline `benchmark/run_benchmark.py` đã chạy hoàn chỉnh end-to-end với
 | Phiên chạy / Cấu hình | Subset | Hợp lệ | $\sum n / \sum n_{\max}$ | Mean Util (%) | Median Util (%) | Tổng $WA$ ($\text{mm}^2$) | Mean Time (ms) | P95 Time (ms) | Parity Err |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | Mock Baseline (rep_50) | `representative_50` | 50/50 (100.0%) | 505 / 1117 | 44.57% | 44.85% | 249,413,135.4 | 140.24 | 160.69 | 0 |
-| **Core Solver C++20 (rep_50, auto 10s, 8T)** | `representative_50` | 50/50 (100.0%) | 919 / 1117 | 79.75% | 80.21% | 91,124,055.8 | 8712.31 | 8805.76 | 0 |
+| **Core Solver C++20 (rep_50, 360° Free 10s, 8T)** | `representative_50` | 50/50 (100.0%) | 919 / 1117 | 79.75% | 80.21% | 91,124,055.8 | 8712.31 | 8805.76 | 0 |
 | Mock Baseline (hard_15) | `hard_15` | 15/15 (100.0%) | 131 / 389 | 34.06% | 33.11% | 89,017,472.9 | 145.32 | 158.88 | 0 |
-| **Core Solver C++20 (hard_15, auto 15s, 8T)** | `hard_15` | 15/15 (100.0%) | 319 / 389 | 80.18% | 81.15% | 26,762,022.0 | 13391.23 | 13431.02 | 0 |
+| **Core Solver C++20 (hard_15, 90° Ortho 15s, 8T)** | `hard_15` | 15/15 (100.0%) | 311 / 389 | 78.14% | 78.57% | 29,510,293.4 | 13381.46 | 13450.91 | 0 |
+| **Core Solver C++20 (hard_15, 360° Free 15s, 8T)** | `hard_15` | 15/15 (100.0%) | 319 / 389 | 80.18% | 81.15% | 26,762,022.0 | 13391.23 | 13431.02 | 0 |
 | Mock Baseline (synthetic_25) | `it_hackathon_2026_synthetic_edge-case_suite` | 25/25 (100.0%) | 433 / 772 | 41.58% | 42.52% | 109,044,634.4 | 115.16 | 119.77 | 0 |
-| **Core Solver C++20 (synthetic_25, auto 10s, 8T)** | `it_hackathon_2026_synthetic_edge-case_suite` | 25/25 (100.0%) | 603 / 772 | 65.05% | 76.68% | 62,900,337.0 | 7952.44 | 8704.57 | 0 |
+| **Core Solver C++20 (synthetic_25, 360° Free 10s, 8T)** | `it_hackathon_2026_synthetic_edge-case_suite` | 25/25 (100.0%) | 603 / 772 | 65.05% | 76.68% | 62,900,337.0 | 7952.44 | 8704.57 | 0 |
 <!-- BENCHMARK_TABLE_END -->
 
 > **Kết quả kiểm định độc lập toàn bộ 1,000 file `train/` (`build/solver --strategy fast --time-limit 3 --threads 2`, chấm độc lập bằng `build/checker_bin`):** **1,000 / 1,000 VALID (100.0% pass, 0 vi phạm, 0 timeout)**, tổng số bộ xếp được **17,764 bộ** (trung bình `17.76` bộ/tấm), tỉ lệ sử dụng vải trung bình **77.03%** (trung vị **77.13%**, cực đại **87.18%**), thời gian trung bình **2.62 giây** (P95 `2.67s`, max `2.81s`), khoảng cách cặp nhỏ nhất toàn cục **`1.000200 mm`**, sai số khớp cứng lớn nhất toàn cục **`1.01e-10 mm`** (chặt hơn 10,000 lần ngưỡng $\varepsilon = 10^{-6}\text{ mm}$).

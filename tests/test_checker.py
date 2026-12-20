@@ -689,3 +689,21 @@ def test_python_cli_json_matches_api(tmp_path: pathlib.Path, btc_example_input: 
     cli_res = json.loads(proc.stdout)
     api_res = check_solution(btc_example_input, btc_example_valid_2sets)
     assert cli_res == api_res
+
+
+def test_ortho90_rotation_mode_policy() -> None:
+    tri = [[0.0, 0.0], [120.0, 0.0], [35.0, 95.0]]
+    inp = {"L": 1000, "W": 1000, "pieces": [{"id": "T", "quantity": 1, "vertices": tri}]}
+
+    # Exact 90-degree rotation must pass both free and ortho90
+    out_90 = {"placements": [{"set_id": 1, "piece_id": "T", "vertices": _rot_trans(tri, 90.0, 300.0, 300.0)}]}
+    res_90 = check_solution(inp, out_90, rotation_mode="ortho90")
+    assert res_90["valid"] is True and res_90["n"] == 1
+
+    # Arbitrary 37.4-degree rotation must pass free, but fail ortho90 with ROTATION_POLICY_VIOLATION
+    out_37 = {"placements": [{"set_id": 1, "piece_id": "T", "vertices": _rot_trans(tri, 37.4, 300.0, 300.0)}]}
+    res_free = check_solution(inp, out_37, rotation_mode="free")
+    res_ortho = check_solution(inp, out_37, rotation_mode="ortho90")
+    assert res_free["valid"] is True and res_free["n"] == 1
+    assert res_ortho["valid"] is False and res_ortho["n"] == 0
+    assert any(e["code"] == "ROTATION_POLICY_VIOLATION" for e in res_ortho["errors"])

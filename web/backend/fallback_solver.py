@@ -931,6 +931,7 @@ def main() -> int:
     parser.add_argument("--threads", type=int, default=1, help="Number of threads")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
     parser.add_argument("--strategy", default="auto", choices=["auto", "fast", "block", "gls"])
+    parser.add_argument("--rotation-mode", default="free", choices=["free", "ortho90"])
     parser.add_argument("--progress-jsonl", default=None, help="Path to progress JSONL file")
     args = parser.parse_args()
 

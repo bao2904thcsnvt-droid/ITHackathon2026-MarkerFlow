@@ -208,6 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--threads", type=int, default=1, help="Threads flag forwarded to solver.")
     parser.add_argument("--seed", type=int, default=42, help="Seed flag forwarded to solver.")
     parser.add_argument("--strategy", choices=["auto", "fast", "block", "gls"], default="auto")
+    parser.add_argument("--rotation-mode", choices=["free", "ortho90"], default="free")
     parser.add_argument("--checker-mode", choices=["cpp", "python", "both"], default="both")
     parser.add_argument("--cpp-bin", default=str(DEFAULT_CPP_BIN), help="Path to C++20 checker_bin executable.")
     parser.add_argument("--out-dir", default=None, help="Directory to store CSV/JSON/MD/SVG outputs.")
@@ -267,6 +268,8 @@ def main(argv: list[str] | None = None) -> int:
             "--strategy", args.strategy,
             "--progress-jsonl", str(prog_path),
         ]
+        if args.rotation_mode != "free":
+            cmd.extend(["--rotation-mode", args.rotation_mode])
 
         status = "VALID"
         err_msg = ""
@@ -319,16 +322,16 @@ def main(argv: list[str] | None = None) -> int:
                     chk = _run_cpp_checker(cpp_bin, in_path, out_path)
                 elif checker_mode == "python":
                     output_data = json.loads(out_path.read_text(encoding="utf-8"))
-                    chk = check_solution(input_data, output_data)
+                    chk = check_solution(input_data, output_data, rotation_mode=args.rotation_mode)
                 else:
                     cpp_chk = _run_cpp_checker(cpp_bin, in_path, out_path)
                     output_data = json.loads(out_path.read_text(encoding="utf-8"))
-                    py_chk = check_solution(input_data, output_data)
+                    py_chk = check_solution(input_data, output_data, rotation_mode=args.rotation_mode)
                     mismatch = _check_parity(py_chk, cpp_chk)
                     if mismatch is not None:
                         parity_mismatches += 1
                         err_msg = f"CHECKER_PARITY_MISMATCH: {mismatch}"
-                    chk = cpp_chk
+                    chk = py_chk if args.rotation_mode != "free" else cpp_chk
                 check_ms = (time.perf_counter() - t_chk0) * 1000.0
 
                 raw_sets = int(chk["raw_set_count"])

@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Ban,
+  CheckCircle2,
   Compass,
   Grid,
   Lock,
@@ -9,13 +10,23 @@ import {
   Scissors,
   Sparkles,
 } from 'lucide-react';
-import type { InputSummary } from '../types';
+import type { InputSummary, RotationMode } from '../types';
 
 interface ConstraintsPanelProps {
   summary: InputSummary | null;
+  rotationMode: RotationMode;
+  isSolving: boolean;
+  onRotationModeChange: (mode: RotationMode) => void;
 }
 
-export const ConstraintsPanel: React.FC<ConstraintsPanelProps> = ({ summary }) => {
+export const ConstraintsPanel: React.FC<ConstraintsPanelProps> = ({
+  summary,
+  rotationMode,
+  isSolving,
+  onRotationModeChange,
+}) => {
+  const isOrtho = rotationMode === 'ortho90';
+
   const activeModules = [
     {
       icon: Scissors,
@@ -25,9 +36,9 @@ export const ConstraintsPanel: React.FC<ConstraintsPanelProps> = ({ summary }) =
     },
     {
       icon: RotateCw,
-      label: 'Rotation Freedom',
-      value: '[0°, 360°) Free',
-      detail: 'Continuous arbitrary orientation',
+      label: 'Rotation Policy',
+      value: isOrtho ? '{0°,90°,180°,270°}' : '[0°, 360°) Free',
+      detail: isOrtho ? 'BTC Web Demo & Grain-Safe mode' : 'Continuous arbitrary orientation',
     },
     {
       icon: Ban,
@@ -44,13 +55,13 @@ export const ConstraintsPanel: React.FC<ConstraintsPanelProps> = ({ summary }) =
   ];
 
   const finalsModules = [
-    { icon: Compass, label: 'Grain-Line Angle Lock', tag: 'Finals Module' },
-    { icon: Sparkles, label: 'Fabric Defect Zones', tag: 'Finals Module' },
-    { icon: Grid, label: 'Plaid / Stripe Matching', tag: 'Finals Module' },
+    { icon: Compass, label: 'Grain-Line 90° / Ortho Lock', tag: 'ACTIVE', active: true },
+    { icon: Sparkles, label: 'Fabric Defect Zones', tag: 'HOOK READY', active: false },
+    { icon: Grid, label: 'Multi-Width / Plaid Match', tag: 'EXTENSIBLE', active: false },
   ];
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       <div className="grid grid-cols-2 gap-1.5">
         {activeModules.map((m) => {
           const Icon = m.icon;
@@ -75,6 +86,46 @@ export const ConstraintsPanel: React.FC<ConstraintsPanelProps> = ({ summary }) =
         })}
       </div>
 
+      {/* Live Rotation Policy Switcher */}
+      <div
+        className="rounded-lg border p-2 space-y-1.5"
+        style={{ backgroundColor: 'var(--cad-panel-alt)', borderColor: 'var(--cad-border-subtle)' }}
+      >
+        <div className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--cad-text-muted)' }}>
+          Quick Switch Rotation Mode
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            disabled={isSolving}
+            onClick={() => onRotationModeChange('free')}
+            className={`rounded-md border px-2 py-1.5 text-left text-[10.5px] transition ${
+              !isOrtho
+                ? 'border-cyan-400 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 font-semibold'
+                : 'opacity-75 hover:opacity-100'
+            }`}
+            style={{ borderColor: !isOrtho ? undefined : 'var(--cad-border)' }}
+          >
+            <div>360° Free (Spec)</div>
+            <div className="text-[9.5px] opacity-75">Max density [0, 2π)</div>
+          </button>
+          <button
+            type="button"
+            disabled={isSolving}
+            onClick={() => onRotationModeChange('ortho90')}
+            className={`rounded-md border px-2 py-1.5 text-left text-[10.5px] transition ${
+              isOrtho
+                ? 'border-emerald-400 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
+                : 'opacity-75 hover:opacity-100'
+            }`}
+            style={{ borderColor: isOrtho ? undefined : 'var(--cad-border)' }}
+          >
+            <div>90° Ortho (BTC/Grain)</div>
+            <div className="text-[9.5px] opacity-75">{'{0°,90°,180°,270°}'}</div>
+          </button>
+        </div>
+      </div>
+
       {/* Finals Extensibility Cards */}
       <div
         className="rounded-lg border border-dashed p-2 space-y-1.5"
@@ -93,12 +144,22 @@ export const ConstraintsPanel: React.FC<ConstraintsPanelProps> = ({ summary }) =
                 className="flex items-center justify-between rounded px-2 py-1 text-[10.5px]"
                 style={{ backgroundColor: 'var(--cad-panel-alt)' }}
               >
-                <span className="flex items-center gap-1.5 opacity-80">
-                  <Icon className="w-3 h-3 text-cyan-400" />
+                <span className="flex items-center gap-1.5 opacity-85">
+                  {fm.active ? (
+                    <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                  ) : (
+                    <Icon className="w-3 h-3 text-cyan-400" />
+                  )}
                   {fm.label}
                 </span>
-                <span className="font-mono-cad text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 font-semibold">
-                  READY
+                <span
+                  className={`font-mono-cad text-[9px] px-1.5 py-0.5 rounded font-semibold ${
+                    fm.active
+                      ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400'
+                      : 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-400'
+                  }`}
+                >
+                  {fm.tag}
                 </span>
               </div>
             );

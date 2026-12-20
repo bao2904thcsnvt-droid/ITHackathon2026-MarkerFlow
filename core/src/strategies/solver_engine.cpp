@@ -48,13 +48,15 @@ SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
     // =========================================================================
     // TIER 0: Preprocessing, Geometry Models & Theoretical Upper Bound
     // =========================================================================
+    const bool ortho90 = (cfg.rotation_mode == RotationMode::Ortho90);
+
     std::vector<PieceModel> models;
     models.reserve(spec.pieces.size());
     double set_area = 0.0;
     int total_qty = 0;
 
     for (int i = 0; i < static_cast<int>(spec.pieces.size()); ++i) {
-        models.push_back(build_piece_model(i, spec.pieces[i]));
+        models.push_back(build_piece_model(i, spec.pieces[i], ortho90));
         set_area += models.back().area * spec.pieces[i].quantity;
         total_qty += spec.pieces[i].quantity;
     }
@@ -62,13 +64,16 @@ SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
     summary.set_area = set_area;
 
     ConstraintContext ctx(spec.L, spec.W, cfg.clearance_safe, cfg.boundary_margin);
+    if (ortho90) {
+        ctx.rotation.set_discrete_angles({0.0, kPi * 0.5, kPi, kPi * 1.5});
+    }
 
     bool any_piece_impossible = (spec.pieces.empty() || total_qty <= 0 || set_area <= 1e-12 ||
                                  spec.L <= 0.0 || spec.W <= 0.0);
     if (!any_piece_impossible) {
         for (size_t i = 0; i < models.size(); ++i) {
             if (spec.pieces[i].quantity <= 0) continue;
-            if (!piece_fits_in_sheet(models[i], spec.L, spec.W, cfg.boundary_margin)) {
+            if (!piece_fits_in_sheet(models[i], spec.L, spec.W, cfg.boundary_margin, ortho90)) {
                 any_piece_impossible = true;
                 break;
             }
@@ -109,7 +114,7 @@ SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
 #endif
     for (int i = 0; i < static_cast<int>(models.size()); ++i) {
         if (!timer.expired()) {
-            mated_pairs[i] = build_mated_pair_model(models[i], cfg.clearance_safe);
+            mated_pairs[i] = build_mated_pair_model(models[i], cfg.clearance_safe, ortho90);
         }
     }
 
@@ -136,10 +141,10 @@ SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
         // Tier 4: Safety polish + independent Internal Exact Verifier (with %.10f rounding!)
         Solution polished = cand;
         strategies::polish_solution_safety(spec, models, ctx, polished);
-        auto rep = verify_solution_exact(spec, models, polished, kDefaultClearance, true);
+        auto rep = verify_solution_exact(spec, models, polished, kDefaultClearance, true, &ctx.rotation);
         if (!rep.valid) {
             // Fallback to unpolished candidate if polish failed (defensive)
-            rep = verify_solution_exact(spec, models, cand, kDefaultClearance, true);
+            rep = verify_solution_exact(spec, models, cand, kDefaultClearance, true, &ctx.rotation);
             if (!rep.valid) {
                 return false;
             }
@@ -664,7 +669,7 @@ SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
     }
 
     // Final independent verification check & final progress JSONL line
-    auto final_rep = verify_solution_exact(spec, models, best_sol, kDefaultClearance, true);
+    auto final_rep = verify_solution_exact(spec, models, best_sol, kDefaultClearance, true, &ctx.rotation);
     logger.log(timer.elapsed_ms(), best_sol.stage, best_sol.n_sets,
                best_sol.waste_area, best_sol.utilization, true);
 

@@ -129,6 +129,11 @@ enum class StrategyMode {
     Gls
 };
 
+enum class RotationMode {
+    Free,
+    Ortho90
+};
+
 struct SolverConfig {
     std::string input_path;
     std::string output_path;
@@ -137,6 +142,7 @@ struct SolverConfig {
     int threads = 0; // 0 = auto
     uint64_t seed = 42;
     StrategyMode strategy = StrategyMode::Auto;
+    RotationMode rotation_mode = RotationMode::Free;
     double clearance_safe = kSafeClearance;
     double boundary_margin = kSafeBoundaryMargin;
     bool quiet = false;

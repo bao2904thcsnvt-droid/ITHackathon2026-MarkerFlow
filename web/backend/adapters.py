@@ -222,15 +222,17 @@ def build_solver_command(
     threads: int,
     seed: int,
     strategy: str,
+    rotation_mode: str = "free",
 ) -> tuple[list[str], str, bool]:
     """
     Build exact CLI command for either Native C++20 solver or Fallback Python Demo solver.
     Both follow the identical CLI contract:
       solver --input <in.json> --output <out.json> --time-limit <sec>
              --threads <N> --seed <S> --strategy <auto|fast|block|gls>
-             --progress-jsonl <progress.jsonl>
+             --rotation-mode <free|ortho90> --progress-jsonl <progress.jsonl>
     """
     solver_bin = find_solver_binary()
+    rot_mode = "ortho90" if rotation_mode == "ortho90" else "free"
     common_args = [
         "--input", str(input_path),
         "--output", str(output_path),
@@ -238,6 +240,7 @@ def build_solver_command(
         "--threads", str(max(1, int(threads))),
         "--seed", str(int(seed)),
         "--strategy", str(strategy),
+        "--rotation-mode", rot_mode,
         "--progress-jsonl", str(progress_jsonl),
     ]
     if solver_bin is not None:
@@ -255,6 +258,7 @@ def launch_solver_subprocess(
     threads: int,
     seed: int,
     strategy: str,
+    rotation_mode: str = "free",
 ) -> tuple[subprocess.Popen[bytes], str, bool]:
     cmd, engine_name, is_native = build_solver_command(
         input_path=input_path,
@@ -264,6 +268,7 @@ def launch_solver_subprocess(
         threads=threads,
         seed=seed,
         strategy=strategy,
+        rotation_mode=rotation_mode,
     )
     creationflags = 0
     if os.name == "nt":
@@ -281,6 +286,7 @@ def launch_solver_subprocess(
 def run_check_solution(
     input_data: Dict[str, Any],
     output_data: Dict[str, Any],
+    rotation_mode: str = "free",
 ) -> Dict[str, Any]:
     """
     Run Exact Checker (Thiên's native checker if present, else built-in exact fallback).
@@ -290,7 +296,11 @@ def run_check_solution(
     result: Dict[str, Any]
     if native_check is not None:
         try:
-            raw = native_check(input_data, output_data)
+            sig = inspect.signature(native_check)
+            if "rotation_mode" in sig.parameters:
+                raw = native_check(input_data, output_data, rotation_mode=rotation_mode)
+            else:
+                raw = native_check(input_data, output_data)
             result = dict(raw)
         except Exception:
             result = fallback_check_solution(input_data, output_data)

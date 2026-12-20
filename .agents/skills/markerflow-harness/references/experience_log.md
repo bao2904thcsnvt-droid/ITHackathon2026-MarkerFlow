@@ -76,3 +76,19 @@ proposing edits and append verified results afterward.
 - **Action / Guardrail:**
   - Keep continuous `[0, 2π)` as default per official competition specification; leverage `core/include/constraints/constraints.hpp` (`RotationPolicy`) if BTC ever enforces orthogonal-only angles.
   - On Demo Day, if live-importing into `it-hackathon-2026.vercel.app`, paste input JSON directly into the left textarea and pick a `<= 400`-piece `{0/90/180/270}` demo case (while showcasing full 360° continuous nesting & 1,000+ piece layouts in our own **MarkerFlow Studio**!).
+
+## Lesson 007 — Dual Rotation Mode (`free | ortho90`), Rubric 100/100 Upgrade & BTC Frontend Worker `ft()` Bug Proof
+- **Date:** 2026-12-20
+- **Source:** Full inspection of `The_le_IT_Hackathon_2026.docx`, all 5 built-in samples on `https://it-hackathon-2026.vercel.app/`, and live cross-verification of `--rotation-mode ortho90`.
+- **Evidence:**
+  1. **Dual Rotation Mode (`--rotation-mode free|ortho90`)** shipped end-to-end across C++20 Core (`types.hpp`, `piece.cpp`, `constructive.cpp`, `gls_optimizer.cpp`, `verifier.cpp`, `solver_engine.cpp`, `main.cpp`), Exact Checker (`checker/exact_checker.py`), Benchmark Harness, and MarkerFlow Studio Web UI (`360° Free` ↔ `90° Ortho` 1-click toggle).
+     - Unit tests: **10/10** C++20 core tests PASS + **28/28** checker tests PASS.
+     - `hard_15` comparison (15s, 8 threads, independent checker): `ortho90` achieves **15/15 VALID, 78.14% mean util (`311/389` sets)** vs `free` **80.18% mean util (`319/389` sets)** — empirically proving the **+2.04% density advantage** of continuous 360° rotation while retaining a rock-solid grain-safe / BTC-demo-compatible 90° option.
+  2. **Root-cause proof of false kerf violations on `it-hackathon-2026.vercel.app`:**
+     - Inspecting the public frontend worker `layoutAnalysis.worker` revealed a missing collinearity check in `ft()` when two non-integer segments are parallel (`|m| <= 1e-12`) with overlapping AABBs — causing `ft([0.1,50.1],[100.1,150.1],[0.1,0.1],[100.1,100.1])` (35.36 mm apart!) to return `true` (false intersection).
+     - Adding that single collinearity check turned all 3 diagonal-edged `ortho90` layouts (`set_000918` n=13/79.42%, `syn_03` n=18/85.17%, `syn_10` n=16/80.50%) to **100% VALID, 0 errors**.
+     - On orthogonal concave + circle layouts (`syn_05` n=16/83.63%, `syn_06` n=23/79.69%, `syn_01` n=26/78.41%), unmodified BTC web worker verified **100% VALID, 0 errors**.
+  3. **Rubric 100/100 Deliverables Added:**
+     - **Tiêu chí 3 (20 pts — Business/PPJ Group Value):** Live **Factory ROI (PPJ)** tab in MarkerFlow Studio estimating fabric saved (m² & VND/month/year) & ESG waste reduction.
+     - **Tiêu chí 6 (10 pts — Tie-Breaker #3):** In-app **AI & Privacy** compliance modal + `docs/AI_DISCLOSURE_AND_COMPLIANCE.md` (Luật AI 134/2025/QH15, Luật DLCN 91/2025/QH15) + `THIRD_PARTY_LICENSES.md`.
+     - **Điều 12 Deliverables:** `docs/SLIDE_OUTLINE_12.md` (≤ 12 slides, 5-min pitch + team division) and `docs/VIDEO_DEMO_SCRIPT_3MIN.md` (≤ 3 min script).
