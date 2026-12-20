@@ -363,7 +363,7 @@ export default function App() {
           const item: RunHistoryItem = {
             id: data.job_id,
             timestamp: new Date().toLocaleTimeString('en-GB', { hour12: false }),
-            label: `${snapshotLabel} [${snapshotRotationMode === 'ortho90' ? '90°' : '360°'}]`,
+            label: snapshotLabel,
             sampleId: snapshotSampleId,
             strategy: snapshotStrategy,
             rotationMode: snapshotRotationMode,
@@ -428,7 +428,9 @@ export default function App() {
       setVerifyErrorMsg(null);
       setActiveErrorIndex(null);
       try {
+        const t0 = performance.now();
         const res = await verifyFiles(inFile, outFile);
+        const verifyMs = Math.max(1, Math.round(performance.now() - t0));
         setInputData(res.input_data);
         setSummary(res.summary);
         setPlacements(res.output_data.placements);
@@ -437,7 +439,7 @@ export default function App() {
         setActiveJobId(null);
         setIsolatedSetId(null);
         setHighlightedPieceId(null);
-        setElapsedMs(0);
+        setElapsedMs(verifyMs);
         setLiveN(res.check_result.n);
         setLiveUtil(res.check_result.utilization);
         setLiveWaste(res.check_result.waste_area);
@@ -459,7 +461,9 @@ export default function App() {
     setVerifyErrorMsg(null);
     setActiveErrorIndex(null);
     try {
+      const t0 = performance.now();
       const res = await fetchBrokenDemo();
+      const verifyMs = Math.max(1, Math.round(performance.now() - t0));
       setInputData(res.input_data);
       setSummary(res.summary);
       setPlacements(res.output_data.placements);
@@ -468,6 +472,7 @@ export default function App() {
       setActiveJobId(null);
       setIsolatedSetId(null);
       setHighlightedPieceId(null);
+      setElapsedMs(verifyMs);
       setLiveN(res.check_result.n);
       setLiveUtil(res.check_result.utilization);
       setLiveWaste(res.check_result.waste_area);

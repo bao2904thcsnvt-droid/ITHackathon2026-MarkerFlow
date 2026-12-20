@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { CheckCircle2, Lock, Scale, ShieldCheck, X } from 'lucide-react';
 
 interface ComplianceModalProps {
@@ -7,6 +7,15 @@ interface ComplianceModalProps {
 }
 
 export const ComplianceModal: React.FC<ComplianceModalProps> = ({ open, onClose }) => {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (
@@ -15,6 +24,9 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({ open, onClose 
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="compliance-modal-title"
         className="w-full max-w-2xl rounded-xl border shadow-2xl overflow-hidden bg-white dark:bg-[#0e1522] border-slate-300 dark:border-[#1e2d42] text-slate-900 dark:text-slate-100"
         onClick={(e) => e.stopPropagation()}
       >
@@ -22,7 +34,7 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({ open, onClose 
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-emerald-500" />
             <div>
-              <h2 className="text-sm font-bold">
+              <h2 id="compliance-modal-title" className="text-sm font-bold">
                 Minh bạch AI, Bảo vệ Dữ liệu &amp; Tuân thủ Pháp lý (Điều 10–11, Tiêu chí 6)
               </h2>
               <p className="text-[11px] opacity-70">

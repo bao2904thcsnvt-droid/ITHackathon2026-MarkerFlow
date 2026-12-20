@@ -123,7 +123,7 @@ export const FactoryRoiPanel: React.FC<FactoryRoiPanelProps> = ({
             <TrendingUp className="w-3 h-3 text-emerald-400" />
             Vượt trội định mức
           </div>
-          <div className="font-mono-cad text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+          <div className="font-mono-cad text-sm font-bold whitespace-nowrap text-emerald-600 dark:text-emerald-400 mt-1">
             +{gainPts.toFixed(2)} pts
           </div>
           <div className="font-mono-cad text-[10px] opacity-70 mt-0.5">
@@ -138,7 +138,7 @@ export const FactoryRoiPanel: React.FC<FactoryRoiPanelProps> = ({
           <div className="text-[10px]" style={{ color: 'var(--cad-text-muted)' }}>
             Tiết kiệm / bàn cắt
           </div>
-          <div className="font-mono-cad text-sm font-bold text-cyan-600 dark:text-cyan-400 mt-1">
+          <div className="font-mono-cad text-sm font-bold whitespace-nowrap text-cyan-600 dark:text-cyan-400 mt-1">
             {savedSqmPerTable.toFixed(2)} m²
           </div>
           <div className="font-mono-cad text-[10px] opacity-70 mt-0.5">
@@ -152,7 +152,7 @@ export const FactoryRoiPanel: React.FC<FactoryRoiPanelProps> = ({
           <div className="text-[10px] text-emerald-700 dark:text-emerald-300 font-medium">
             Tiết kiệm / tháng
           </div>
-          <div className="font-mono-cad text-sm font-bold text-emerald-700 dark:text-emerald-400 mt-1">
+          <div className="font-mono-cad text-sm font-bold whitespace-nowrap text-emerald-700 dark:text-emerald-400 mt-1">
             {formatVnd(monthlySavedVnd)}
           </div>
           <div className="font-mono-cad text-[10px] opacity-75 mt-0.5">
@@ -167,7 +167,7 @@ export const FactoryRoiPanel: React.FC<FactoryRoiPanelProps> = ({
             <Leaf className="w-3 h-3" />
             Tiết kiệm / năm (ESG)
           </div>
-          <div className="font-mono-cad text-sm font-bold text-cyan-700 dark:text-cyan-400 mt-1">
+          <div className="font-mono-cad text-sm font-bold whitespace-nowrap text-cyan-700 dark:text-cyan-400 mt-1">
             {formatVnd(annualSavedVnd)}
           </div>
           <div className="font-mono-cad text-[10px] opacity-75 mt-0.5">

@@ -50,12 +50,12 @@ export const RunHistoryPanel: React.FC<RunHistoryPanelProps> = ({
           <div className="flex items-center gap-2 font-semibold">
             <GitCompare className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
             <span>
-              A: <code className="font-mono-cad text-cyan-700 dark:text-cyan-300">{runA.strategy}</code> (n=
+              A: <code className="font-mono-cad text-cyan-700 dark:text-cyan-300">{runA.strategy}·{runA.rotationMode === 'ortho90' ? '90°' : '360°'}</code> (n=
               {runA.checkResult?.n ?? 0})
             </span>
             <ArrowRight className="w-3.5 h-3.5 opacity-60" />
             <span>
-              B: <code className="font-mono-cad text-amber-700 dark:text-amber-300">{runB.strategy}</code> (n=
+              B: <code className="font-mono-cad text-amber-700 dark:text-amber-300">{runB.strategy}·{runB.rotationMode === 'ortho90' ? '90°' : '360°'}</code> (n=
               {runB.checkResult?.n ?? 0})
             </span>
           </div>
@@ -89,6 +89,7 @@ export const RunHistoryPanel: React.FC<RunHistoryPanelProps> = ({
             <tr className="border-b" style={{ borderColor: 'var(--cad-border)' }}>
               <th className="py-1 px-2">Time</th>
               <th className="py-1 px-2">Input</th>
+              <th className="py-1 px-2">Rot</th>
               <th className="py-1 px-2">Strategy</th>
               <th className="py-1 px-2">Engine</th>
               <th className="py-1 px-2">Valid</th>
@@ -115,8 +116,19 @@ export const RunHistoryPanel: React.FC<RunHistoryPanelProps> = ({
                   style={{ borderColor: 'var(--cad-border-subtle)' }}
                 >
                   <td className="py-1 px-2 opacity-75">{run.timestamp}</td>
-                  <td className="py-1 px-2 font-sans font-medium max-w-[160px] truncate">
+                  <td className="py-1 px-2 font-sans font-medium max-w-[160px] truncate" title={run.label}>
                     {run.label}
+                  </td>
+                  <td className="py-1 px-2 whitespace-nowrap">
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                        run.rotationMode === 'ortho90'
+                          ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400'
+                          : 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-400'
+                      }`}
+                    >
+                      {run.rotationMode === 'ortho90' ? '90°' : '360°'}
+                    </span>
                   </td>
                   <td className="py-1 px-2">
                     <span className="px-1.5 py-0.5 rounded bg-slate-500/20 text-[10px]">
