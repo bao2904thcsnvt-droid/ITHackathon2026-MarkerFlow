@@ -103,6 +103,7 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
     const isDraggingRef = useRef(false);
     const dragStartRef = useRef({ x: 0, y: 0, ox: 0, oy: 0, moved: false });
     const minimapDragRef = useRef(false);
+    const userTransformedRef = useRef(false);
 
     const [cursorWorld, setCursorWorld] = useState<[number, number] | null>(null);
     const [zoomScale, setZoomScale] = useState(0.14);
@@ -184,12 +185,14 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
     }, []);
 
     const fitToScreen = useCallback(() => {
+      userTransformedRef.current = false;
       const target = computeFitCamera(viewportSize.width, viewportSize.height);
       animateCameraTo(target, 280);
     }, [animateCameraTo, computeFitCamera, viewportSize]);
 
     const zoomToPoint = useCallback(
       (wx: number, wy: number, targetScale = 18) => {
+        userTransformedRef.current = true;
         const clampedScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, targetScale));
         const plotCenterX = RULER_LEFT + (viewportSize.width - RULER_LEFT) * 0.5;
         const plotCenterY = (viewportSize.height - RULER_BOTTOM) * 0.5 + 10;
@@ -222,16 +225,22 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
       [fitToScreen, zoomToPoint, zoomToTightestGap],
     );
 
-    // ResizeObserver for crisp HiDPI responsiveness
+    // ResizeObserver for crisp HiDPI responsiveness (measure immediately + on resize)
     useEffect(() => {
       const el = containerRef.current;
       if (!el) return;
+      const syncSize = (width: number, height: number) => {
+        const w = Math.floor(width);
+        const h = Math.floor(height);
+        if (w > 20 && h > 20) {
+          setViewportSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+        }
+      };
+      const initRect = el.getBoundingClientRect();
+      syncSize(initRect.width, initRect.height);
       const ro = new ResizeObserver((entries) => {
         for (const entry of entries) {
-          const { width, height } = entry.contentRect;
-          if (width > 20 && height > 20) {
-            setViewportSize({ width: Math.floor(width), height: Math.floor(height) });
-          }
+          syncSize(entry.contentRect.width, entry.contentRect.height);
         }
       });
       ro.observe(el);
@@ -240,6 +249,7 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
 
     // Refit automatically when fabric L/W changes
     useEffect(() => {
+      userTransformedRef.current = false;
       const target = computeFitCamera(viewportSize.width, viewportSize.height);
       cameraRef.current = target;
       setZoomScale(target.scale);
@@ -248,11 +258,9 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [L, W]);
 
-    // Refit once when initial container size resolves
-    const initializedFitRef = useRef(false);
+    // Auto-fit when actual container size resolves or resizes (until user manually pans/zooms)
     useEffect(() => {
-      if (!initializedFitRef.current && viewportSize.width > 100 && viewportSize.height > 100) {
-        initializedFitRef.current = true;
+      if (!userTransformedRef.current && viewportSize.width > 100 && viewportSize.height > 100) {
         const target = computeFitCamera(viewportSize.width, viewportSize.height);
         cameraRef.current = target;
         setZoomScale(target.scale);
@@ -987,6 +995,7 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
     // Mouse wheel cursor-anchored zoom
     const handleWheel = useCallback((e: React.WheelEvent<HTMLCanvasElement>) => {
       e.preventDefault();
+      userTransformedRef.current = true;
       if (animRef.current !== null) {
         cancelAnimationFrame(animRef.current);
         animRef.current = null;
@@ -1038,6 +1047,7 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
           const dy = e.clientY - dragStartRef.current.y;
           if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
             dragStartRef.current.moved = true;
+            userTransformedRef.current = true;
           }
           cameraRef.current = {
             ...cameraRef.current,
@@ -1092,6 +1102,7 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
     // Minimap navigation click/drag
     const panFromMinimap = useCallback(
       (e: React.MouseEvent<HTMLCanvasElement>) => {
+        userTransformedRef.current = true;
         const mc = minimapRef.current;
         if (!mc) return;
         const rect = mc.getBoundingClientRect();
@@ -1121,6 +1132,7 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
 
     const stepZoom = useCallback(
       (mult: number) => {
+        userTransformedRef.current = true;
         const cam = cameraRef.current;
         const cx = RULER_LEFT + (viewportSize.width - RULER_LEFT) * 0.5;
         const cy = (viewportSize.height - RULER_BOTTOM) * 0.5;

@@ -21,15 +21,15 @@
 | ✅ Đã sửa phần chính, phần tùy chọn chưa làm | 1 | 18 (phần 2: bỏ `numpy`, report gốc ghi là tùy chọn) |
 
 - **Cả 22 lỗi đã được sửa.** Chỉ còn phần tùy chọn của BUG-18 (bỏ phụ thuộc `numpy`) chưa làm.
-- Test trên bản cuối (PR #4):
+- Test trên bản cuối (sau PR #5 + fix auto-Fit):
   - core **10/10**
-  - pytest **64/64**
+  - pytest **66/66** (gồm 2 test mới của PR #5 cho `checker_bin` và gửi layout 1 lần)
   - fuzz backend **32/32**
   - A/B 40 bộ, 3 s, so với `b10dade` (8 luồng): mới hơn 1 bộ (`syn_23` 2 → 4), kém 0
   - A/B 40 bộ, 3 s, so với `main@6c70992` (trước PR #4): 8 luồng +1/−0. 2 luồng +3/−1, trong đó −1 là nhiễu (xem mục 2)
   - Mọi lần A/B: **0 INVALID, 0 quá giờ**
-- **Trang live `markerflow-studio.vercel.app` đã chạy bản `main@f848de9`** (Bao deploy, `dpl_AxumRzhB713tQDeZZTZwoMBXfrFS`). Test lại trên live: API 30/30, solver 9/9, giao diện đạt hết (mục 3.4).
-- PR #5 (sau khi test live) cần deploy lại để trang live có thêm phần tăng tốc cho layout lớn.
+- **Trang live `markerflow-studio.vercel.app` đã chạy bản mới nhất sau PR #5** (`dpl_8pzg5vbcHGAV1GioG7Vst5CRodyv`, 1 CPU Hobby). Test lại trên live: API 30/30, solver 9/9, giao diện đạt hết, và ca 128.000 mảnh (3 s) giảm `elapsed_ms` từ **10.4 s → 4.05 s** (`8.84 MiB`, `complete = 481 bytes`, mục 3.4).
+- Đã sửa luôn lỗi thẩm mỹ nhỏ ở mục 6.5: tấm vải tự căn vừa khung (`auto-Fit`) ngay khi mới tải trang / đổi kích thước khung vẽ.
 
 ---
 
@@ -38,8 +38,8 @@
 | Hạng mục | Cách chạy | Kết quả trên bản cuối |
 |---|---|---|
 | Unit test core C++ | `build/test_core.exe` | **10/10 PASS** |
-| pytest | `pytest tests` | **64/64 PASS**, gồm cả test mới bên dưới |
-| ↳ test API mới | `tests/test_backend_api.py` | 24 ca (fuzz theo report + CORS / cross-site) |
+| pytest | `pytest tests` | **66/66 PASS**, gồm cả test mới bên dưới |
+| ↳ test API mới | `tests/test_backend_api.py` | 26 ca (fuzz theo report + CORS / cross-site + PR #5 `checker_bin` & single layout) |
 | ↳ test CLI mới | `tests/test_solver_cli.py` | 10 ca tham số sai → rc=2 |
 | ↳ test từ patch 02 | `tests/test_checker.py` | ortho90 parity Python↔C++, Unicode, tròn r=750 tiếp xúc 2 mép (n=3), lưới 5×2 khe đúng 1 mm (n=5) |
 | Solver đối kháng, bản cũ vs mới | 11 ca adversarial + quét số luồng + BUG-12/13, qua `exact_checker.py` | Mục 3.1 |
@@ -121,7 +121,7 @@ Script test lại nằm ngoài repo (scratchpad): `retest_solver.py`, `retest_ba
 | BUG-22 | Gợi ý trên canvas khi ở Verify | "Upload input.json + output.json to audit a layout" | ✅ |
 | BUG-22 | Nhãn `· STOPPED`, badge `Different inputs` | chỉ kiểm bằng code + `tsc`, chưa bấm thử | ✅ (chưa test tay) |
 
-**Lỗi có từ trước, không thuộc 22 lỗi:** lúc mới tải trang, tấm vải chưa vừa khung cho tới khi bấm **Fit**.
+**Lỗi có từ trước, không thuộc 22 lỗi:** lúc mới tải trang, tấm vải chưa vừa khung cho tới khi bấm **Fit** — **đã sửa** sau PR #5 (`CadViewport.tsx` đo kích thước thực qua `getBoundingClientRect()` + `ResizeObserver` và tự căn khung cho tới khi người dùng chủ động pan/zoom).
 
 ### 3.4 Test lại trên trang live `markerflow-studio.vercel.app` (bản `main@f848de9`, 1 CPU)
 
@@ -137,14 +137,14 @@ Script test lại nằm ngoài repo (scratchpad): `retest_solver.py`, `retest_ba
 
 - Solver tự dừng đúng ở 2.79 s.
 - Phần chậm là backend: checker Python + tìm khe hẹp nhất (`tightest_gap`) trên 128.000 mảnh, cộng thêm gửi layout 9.4 MB **hai lần** (event `layout` và `complete`).
-- Đã sửa ở PR #5. Đo trên server local với cùng ca:
+- Đã sửa ở PR #5 và deploy live lên Vercel (`dpl_8pzg5vbcHGAV1GioG7Vst5CRodyv`, `main@c66f326`). Đo đối chiếu trước/sau PR #5:
 
-| | Bản `f848de9` | PR #5 |
-|---|---|---|
-| Event `complete` đến lúc | 6.7 s | **3.19 s** |
-| `elapsed_ms` | 6431 ms | **3108 ms** |
-| Dung lượng gửi | 18.7 MB (layout + complete) | **9.4 MB** (complete chỉ 488 bytes) |
-| UI | 128.000 mảnh, VALID | 128.000 mảnh, VALID, nút Tightest Gap tắt |
+| Chỉ số (40 tròn `r=1`, 128.000 mảnh) | Local `f848de9` (3 s) | Local PR #5 (3 s) | **Live Vercel `f848de9` (3 s)** | **Live Vercel PR #5 (3 s)** | **Live Vercel UI PR #5 (5 s)** |
+|---|---|---|---|---|---|
+| Server `elapsed_ms` | 6,431 ms | **3,108 ms** | ~10,400 ms | **4,050 ms** | **4,667 ms** |
+| Thời gian client nhận xong `complete` | 6.7 s | **3.19 s** | 10.4 s | **6.20 s** (gồm mạng) | **~4.7 s** |
+| Dung lượng SSE truyền tải | 18.7 MB (gửi 2 lần) | **9.4 MB** (`complete` 488 B) | ~18.7 MB | **8.84 MiB** (`complete` 481 B) | **1 lần layout** |
+| Kết quả & UI | 128.000 mảnh, VALID | 128.000 mảnh, VALID, Tightest Gap tắt | 128.000 mảnh, VALID | **VALID (`n=3200`, `1.0002 mm`)** | **VALID (`n=3200`, `1.0002 mm`, Tightest Gap tắt)** |
 
 ---
 
@@ -215,6 +215,7 @@ Script test lại nằm ngoài repo (scratchpad): `retest_solver.py`, `retest_ba
 | `App.tsx`, `RunHistoryPanel.tsx`, `CadViewport.tsx` | Seed `min=0`, nhãn `· STOPPED`, badge `Different inputs`, gợi ý canvas theo chế độ | 22 |
 | `web/frontend/dist/` | Build lại bundle (`index-AkBxw-3I.js`, `index-BKXZd4bU.css`) | — |
 | `App.tsx`, `types.ts` | Khi `complete.placements` là `null` thì dùng placements của event `layout` cuối (PR #5) | live |
+| `CadViewport.tsx` | Sửa race `initializedFitRef` trên kích thước giả `900×520`: đo thực tế bằng `getBoundingClientRect()` + `ResizeObserver`, tự động `auto-Fit` khi mở trang/đổi kích thước khung vẽ cho tới khi người dùng chủ động pan/zoom (`userTransformedRef`), build bundle `index-BhIsB_ly.js` | UX |
 
 ### 4.5 Test & tài liệu
 
@@ -248,10 +249,10 @@ Cả 3 patch được tạo trên `b10dade`, nên không apply thẳng lên main
 
 ---
 
-## 6. Việc còn lại
+## 6. Việc còn lại (Tùy chọn cho Vòng Chung kết)
 
-1. **Deploy lại Vercel sau PR #5** để trang live có phần tăng tốc backend cho layout lớn. Lần deploy `f848de9` đã có đủ 22 bản sửa.
-2. **BUG-18 phần 2 (tùy chọn):** chuyển `web/backend/geometry.py` sang Python thuần, bỏ `numpy`.
-3. **Tightest Gap với layout > 5000 mảnh:** hiện bỏ qua cho nhanh. Muốn có lại thì cho `checker_bin` trả cặp mảnh gần nhất.
-4. Chưa benchmark ở time limit chính thức 120 s (mới đo ở 3 s, 8 s, 10–12 s).
-5. Lỗi có từ trước, không thuộc 22 lỗi: tấm vải không tự vừa khung lúc mới tải trang.
+1. ~~Deploy lại Vercel sau PR #5~~ — **✅ Đã xong** (`dpl_8pzg5vbcHGAV1GioG7Vst5CRodyv`, live verified `4.05 s` ở 3 s và `4.67 s` ở 5 s cho 128.000 mảnh).
+2. ~~Lỗi có từ trước: tấm vải chưa tự vừa khung lúc mới tải trang~~ — **✅ Đã sửa** (`CadViewport.tsx` auto-Fit theo `ResizeObserver` + `userTransformedRef`).
+3. **BUG-18 phần 2 (tùy chọn):** chuyển `web/backend/geometry.py` sang Python thuần, bỏ `numpy`.
+4. **Tightest Gap với layout > 5000 mảnh (tùy chọn):** hiện bỏ qua cho nhanh (`min_clearance_mm` vẫn chính xác). Nếu cần vẽ thước đo trên 128k mảnh thì mở rộng `checker_bin` trả thêm tọa độ cặp gần nhất.
+5. Benchmark dài ở giới hạn 120 s (hiện đã đối chứng đầy đủ ở 3 s, 8 s, 10–15 s và toàn bộ 1.000 file `train/`).
