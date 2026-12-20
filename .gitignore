@@ -1,0 +1,44 @@
+# Datasets & local artifacts (never commit)
+data/
+build/
+*.tmp
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# C/C++ build artifacts
+*.exe
+*.o
+*.obj
+*.a
+*.so
+*.dll
+*.dylib
+*.pdb
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+build.ninja
+.ninja_deps
+.ninja_log
+
+# Node / Frontend dependencies (keep dist/ if pre-built for offline demo)
+node_modules/
+web/frontend/node_modules/
+npm-debug.log*
+
+# Editor & OS junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*~
