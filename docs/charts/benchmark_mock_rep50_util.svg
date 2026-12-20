@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="440" viewBox="0 0 1440 440">
+<style>text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; } .mono { font-family: ui-monospace, Consolas, monospace; }</style>
+<rect width="1440" height="440" fill="#FFFFFF" stroke="#E2E8F0" />
+<text x="24" y="30" font-size="17" font-weight="700" fill="#0F172A">Benchmark Utilization — representative_50 (auto)</text>
+<text x="24" y="50" font-size="12" fill="#475569">Solver: C:\msys64\ucrt64\bin\python.exe tests\mock_solver.py | Valid: 50/50 | Mean Util: 44.57%</text>
+<rect x="78.0" y="74.0" width="1326.0" height="260.0" fill="#F8FAFC" stroke="#CBD5E1" />
+<line x1="78.0" y1="334.0" x2="1404.0" y2="334.0" stroke="#E2E8F0" stroke-dasharray="3 3" />
+<text x="70.0" y="338.0" text-anchor="end" font-size="10" fill="#64748B" class="mono">0.0%</text>
+<line x1="78.0" y1="269.0" x2="1404.0" y2="269.0" stroke="#E2E8F0" stroke-dasharray="3 3" />
+<text x="70.0" y="273.0" text-anchor="end" font-size="10" fill="#64748B" class="mono">25.0%</text>
+<line x1="78.0" y1="204.0" x2="1404.0" y2="204.0" stroke="#E2E8F0" stroke-dasharray="3 3" />
+<text x="70.0" y="208.0" text-anchor="end" font-size="10" fill="#64748B" class="mono">50.0%</text>
+<line x1="78.0" y1="139.0" x2="1404.0" y2="139.0" stroke="#E2E8F0" stroke-dasharray="3 3" />
+<text x="70.0" y="143.0" text-anchor="end" font-size="10" fill="#64748B" class="mono">75.0%</text>
+<line x1="78.0" y1="74.0" x2="1404.0" y2="74.0" stroke="#E2E8F0" stroke-dasharray="3 3" />
+<text x="70.0" y="78.0" text-anchor="end" font-size="10" fill="#64748B" class="mono">100.0%</text>
+<rect x="81.71" y="207.94" width="19.09" height="126.06" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000022.json: 48.483%</title></rect>
+<text x="91.3" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 91.3 344.0)">s022</text>
+<rect x="108.23" y="216.03" width="19.09" height="117.97" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000025.json: 45.372%</title></rect>
+<text x="117.8" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 117.8 344.0)">s025</text>
+<rect x="134.75" y="205.97" width="19.09" height="128.03" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000045.json: 49.242%</title></rect>
+<text x="144.3" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 144.3 344.0)">s045</text>
+<rect x="161.27" y="228.34" width="19.09" height="105.66" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000120.json: 40.639%</title></rect>
+<text x="170.8" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 170.8 344.0)">s120</text>
+<rect x="187.79" y="219.56" width="19.09" height="114.44" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000173.json: 44.014%</title></rect>
+<text x="197.3" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 197.3 344.0)">s173</text>
+<rect x="214.31" y="222.94" width="19.09" height="111.06" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000204.json: 42.717%</title></rect>
+<text x="223.9" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 223.9 344.0)">s204</text>
+<rect x="240.83" y="216.18" width="19.09" height="117.82" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000205.json: 45.314%</title></rect>
+<text x="250.4" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 250.4 344.0)">s205</text>
+<rect x="267.35" y="225.29" width="19.09" height="108.71" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000245.json: 41.812%</title></rect>
+<text x="276.9" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 276.9 344.0)">s245</text>
+<rect x="293.87" y="192.22" width="19.09" height="141.78" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000282.json: 54.531%</title></rect>
+<text x="303.4" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 303.4 344.0)">s282</text>
+<rect x="320.39" y="216.82" width="19.09" height="117.18" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000284.json: 45.069%</title></rect>
+<text x="329.9" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 329.9 344.0)">s284</text>
+<rect x="346.91" y="171.06" width="19.09" height="162.94" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000338.json: 62.670%</title></rect>
+<text x="356.5" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 356.5 344.0)">s338</text>
+<rect x="373.43" y="203.97" width="19.09" height="130.03" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000362.json: 50.011%</title></rect>
+<text x="383.0" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 383.0 344.0)">s362</text>
+<rect x="399.95" y="205.45" width="19.09" height="128.55" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000363.json: 49.441%</title></rect>
+<text x="409.5" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 409.5 344.0)">s363</text>
+<rect x="426.47" y="220.12" width="19.09" height="113.88" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000366.json: 43.800%</title></rect>
+<text x="436.0" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 436.0 344.0)">s366</text>
+<rect x="452.99" y="228.05" width="19.09" height="105.95" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000374.json: 40.749%</title></rect>
+<text x="462.5" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 462.5 344.0)">s374</text>
+<rect x="479.51" y="212.50" width="19.09" height="121.50" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000383.json: 46.730%</title></rect>
+<text x="489.1" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 489.1 344.0)">s383</text>
+<rect x="506.03" y="191.70" width="19.09" height="142.30" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000391.json: 54.729%</title></rect>
+<text x="515.6" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 515.6 344.0)">s391</text>
+<rect x="532.55" y="217.21" width="19.09" height="116.79" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000414.json: 44.921%</title></rect>
+<text x="542.1" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 542.1 344.0)">s414</text>
+<rect x="559.07" y="236.53" width="19.09" height="97.47" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000422.json: 37.487%</title></rect>
+<text x="568.6" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 568.6 344.0)">s422</text>
+<rect x="585.59" y="228.53" width="19.09" height="105.47" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000492.json: 40.565%</title></rect>
+<text x="595.1" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 595.1 344.0)">s492</text>
+<rect x="612.11" y="226.68" width="19.09" height="107.32" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000533.json: 41.275%</title></rect>
+<text x="621.7" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 621.7 344.0)">s533</text>
+<rect x="638.63" y="233.60" width="19.09" height="100.40" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000539.json: 38.616%</title></rect>
+<text x="648.2" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 648.2 344.0)">s539</text>
+<rect x="665.15" y="223.48" width="19.09" height="110.52" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000573.json: 42.507%</title></rect>
+<text x="674.7" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 674.7 344.0)">s573</text>
+<rect x="691.67" y="247.92" width="19.09" height="86.08" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000579.json: 33.107%</title></rect>
+<text x="701.2" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 701.2 344.0)">s579</text>
+<rect x="718.19" y="229.61" width="19.09" height="104.39" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000621.json: 40.150%</title></rect>
+<text x="727.7" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 727.7 344.0)">s621</text>
+<rect x="744.71" y="223.79" width="19.09" height="110.21" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000632.json: 42.388%</title></rect>
+<text x="754.3" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 754.3 344.0)">s632</text>
+<rect x="771.23" y="226.28" width="19.09" height="107.72" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000634.json: 41.429%</title></rect>
+<text x="780.8" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 780.8 344.0)">s634</text>
+<rect x="797.75" y="209.41" width="19.09" height="124.59" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000661.json: 47.918%</title></rect>
+<text x="807.3" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 807.3 344.0)">s661</text>
+<rect x="824.27" y="201.14" width="19.09" height="132.86" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000669.json: 51.099%</title></rect>
+<text x="833.8" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 833.8 344.0)">s669</text>
+<rect x="850.79" y="211.02" width="19.09" height="122.98" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000682.json: 47.298%</title></rect>
+<text x="860.3" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 860.3 344.0)">s682</text>
+<rect x="877.31" y="208.05" width="19.09" height="125.95" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000695.json: 48.442%</title></rect>
+<text x="886.9" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 886.9 344.0)">s695</text>
+<rect x="903.83" y="219.89" width="19.09" height="114.11" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000696.json: 43.889%</title></rect>
+<text x="913.4" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 913.4 344.0)">s696</text>
+<rect x="930.35" y="209.68" width="19.09" height="124.32" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000726.json: 47.815%</title></rect>
+<text x="939.9" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 939.9 344.0)">s726</text>
+<rect x="956.87" y="214.73" width="19.09" height="119.27" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000730.json: 45.872%</title></rect>
+<text x="966.4" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 966.4 344.0)">s730</text>
+<rect x="983.39" y="218.27" width="19.09" height="115.73" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000742.json: 44.512%</title></rect>
+<text x="992.9" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 992.9 344.0)">s742</text>
+<rect x="1009.91" y="211.98" width="19.09" height="122.02" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000767.json: 46.932%</title></rect>
+<text x="1019.5" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 1019.5 344.0)">s767</text>
+<rect x="1036.43" y="214.34" width="19.09" height="119.66" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000777.json: 46.023%</title></rect>
+<text x="1046.0" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 1046.0 344.0)">s777</text>
+<rect x="1062.95" y="224.99" width="19.09" height="109.01" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000789.json: 41.926%</title></rect>
+<text x="1072.5" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 1072.5 344.0)">s789</text>
+<rect x="1089.47" y="200.07" width="19.09" height="133.93" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000799.json: 51.512%</title></rect>
+<text x="1099.0" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 1099.0 344.0)">s799</text>
+<rect x="1115.99" y="194.60" width="19.09" height="139.40" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000806.json: 53.614%</title></rect>
+<text x="1125.5" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 1125.5 344.0)">s806</text>
+<rect x="1142.51" y="257.30" width="19.09" height="76.70" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000823.json: 29.502%</title></rect>
+<text x="1152.1" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 1152.1 344.0)">s823</text>
+<rect x="1169.03" y="216.13" width="19.09" height="117.87" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000838.json: 45.333%</title></rect>
+<text x="1178.6" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 1178.6 344.0)">s838</text>
+<rect x="1195.55" y="199.96" width="19.09" height="134.04" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000847.json: 51.553%</title></rect>
+<text x="1205.1" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 1205.1 344.0)">s847</text>
+<rect x="1222.07" y="217.57" width="19.09" height="116.43" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000854.json: 44.780%</title></rect>
+<text x="1231.6" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 1231.6 344.0)">s854</text>
+<rect x="1248.59" y="216.35" width="19.09" height="117.65" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000868.json: 45.248%</title></rect>
+<text x="1258.1" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 1258.1 344.0)">s868</text>
+<rect x="1275.11" y="253.79" width="19.09" height="80.21" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000874.json: 30.850%</title></rect>
+<text x="1284.7" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 1284.7 344.0)">s874</text>
+<rect x="1301.63" y="238.41" width="19.09" height="95.59" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000902.json: 36.766%</title></rect>
+<text x="1311.2" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 1311.2 344.0)">s902</text>
+<rect x="1328.15" y="238.70" width="19.09" height="95.30" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000918.json: 36.656%</title></rect>
+<text x="1337.7" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 1337.7 344.0)">s918</text>
+<rect x="1354.67" y="228.75" width="19.09" height="105.25" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000933.json: 40.483%</title></rect>
+<text x="1364.2" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 1364.2 344.0)">s933</text>
+<rect x="1381.19" y="222.33" width="19.09" height="111.67" fill="#059669" fill-opacity="0.86" rx="1.5"><title>set_000969.json: 42.950%</title></rect>
+<text x="1390.7" y="344.0" text-anchor="end" font-size="9" fill="#475569" class="mono" transform="rotate(-55 1390.7 344.0)">s969</text>
+<line x1="78.0" y1="218.11" x2="1404.0" y2="218.11" stroke="#DC2626" stroke-width="1.6" stroke-dasharray="5 3" />
+<text x="1398.0" y="212.1" text-anchor="end" font-size="11" font-weight="600" fill="#DC2626" class="mono">Mean = 44.57%</text>
+<text x="20" y="204.0" text-anchor="middle" font-size="12" font-weight="600" fill="#334155" transform="rotate(-90 20 204.0)">Fabric Utilization (%)</text>
+</svg>

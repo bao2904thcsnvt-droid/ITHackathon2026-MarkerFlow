@@ -1,0 +1,1 @@
+{"L":10000,"W":600,"pieces":[{"id":"Panel_A","quantity":2,"vertices":[[0,0],[540,0],[520,260],[30,280]]},{"id":"Panel_B","quantity":3,"vertices":[[0.0,0.0],[320.0,0.0],[320.0,180.0],[0.0,180.0]]},{"id":"Disc_C","quantity":2,"radius":95}]}
