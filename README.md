@@ -1,5 +1,7 @@
 # MarkerFlow — IT HACKATHON 2026 (Fabric Cutting Layout Optimizer)
 
+> **Live Demo (Vercel Production — C++20 Native Engine + Exact Checker):** https://markerflow-studio.vercel.app
+
 Hệ thống lập sơ đồ cắt vải tối ưu (2D Irregular Nesting — Multiple Identical Sets) hoàn chỉnh cho Vòng loại **IT HACKATHON 2026** (sẵn sàng kế thừa mở rộng cho Vòng Chung kết).
 
 ## Kết quả Kiểm định Tổng lực (Đã tích hợp & Xác thực độc lập)
@@ -65,6 +67,8 @@ Toàn bộ kết quả dưới đây được đo trực tiếp sau khi merge c�
 ./build/solver --input data/ITHackathon/train/set_000918.json --output out_90.json --time-limit 15 --threads 8 --strategy auto --rotation-mode ortho90
 ```
 
-### 3. Mở Web Demo MarkerFlow Studio (100% offline tại `http://localhost:8000`)
-- **Linux / WSL2:** `bash web/start.sh`
-- **Windows:** `powershell -ExecutionPolicy Bypass -File web\start.ps1`
+### 3. Mở Web Demo MarkerFlow Studio
+- **Live Cloud (Vercel Container + C++20 Native Solver):** https://markerflow-studio.vercel.app
+- **100% Offline Local (`http://localhost:8000`):**
+  - **Linux / WSL2:** `bash web/start.sh`
+  - **Windows:** `powershell -ExecutionPolicy Bypass -File web\start.ps1`
