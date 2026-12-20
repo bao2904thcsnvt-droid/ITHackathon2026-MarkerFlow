@@ -345,7 +345,7 @@ inline std::string format_double(double v) {
     if (!std::isfinite(v)) return "null";
     if (v == 0.0) return "0.0";
     std::ostringstream oss;
-    oss << std::setprecision(15) << v;
+    oss << std::setprecision(17) << v;  // 17 digits round-trip a double exactly (parity with Python)
     std::string s = oss.str();
     if (s.find('.') == std::string::npos && s.find('e') == std::string::npos && s.find('E') == std::string::npos) {
         s += ".0";

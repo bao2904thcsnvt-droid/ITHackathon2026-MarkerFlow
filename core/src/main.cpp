@@ -50,6 +50,11 @@ bool parse_rotation_mode(const std::string& s, nesting::RotationMode& out) {
     return false;
 }
 
+// std::sto* stop at the first bad character: "3abc" must be an error, not 3.
+void require_whole_number(const std::string& value, std::size_t used) {
+    if (used != value.size()) throw std::invalid_argument("not a number: '" + value + "'");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -71,13 +76,21 @@ int main(int argc, char** argv) {
         } else if (arg == "--output" || arg == "-o") {
             cfg.output_path = need_val(arg);
         } else if (arg == "--time-limit" || arg == "-t") {
-            cfg.time_limit_sec = std::stod(need_val(arg));
+            std::string v = need_val(arg);
+            std::size_t used = 0;
+            cfg.time_limit_sec = std::stod(v, &used);
+            require_whole_number(v, used);
         } else if (arg == "--threads" || arg == "-j") {
-            cfg.threads = std::stoi(need_val(arg));
+            std::string v = need_val(arg);
+            std::size_t used = 0;
+            cfg.threads = std::stoi(v, &used);
+            require_whole_number(v, used);
         } else if (arg == "--seed") {
             std::string sv = need_val(arg);
             if (!sv.empty() && sv[0] == '-') throw std::invalid_argument("seed must be >= 0");
-            cfg.seed = std::stoull(sv);
+            std::size_t used = 0;
+            cfg.seed = std::stoull(sv, &used);
+            require_whole_number(sv, used);
         } else if (arg == "--strategy") {
             std::string s = need_val(arg);
             if (!parse_strategy(s, cfg.strategy)) {

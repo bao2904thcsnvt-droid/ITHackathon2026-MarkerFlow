@@ -19,6 +19,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List, Optional
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -82,14 +83,39 @@ app = FastAPI(
     description="Offline CAD Marker Making Solver, Real-time Telemetry & Exact 1mm Clearance Verifier",
 )
 
+IS_PUBLIC_DEPLOY = bool(os.environ.get("VERCEL"))
+# BUG-17: a local server only serves its own UI (same origin) and the Vite dev server.
+LOCAL_DEV_ORIGINS = [
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    # BUG-17: wildcard origin + credentials is invalid CORS; the UI is same-origin and uses no cookies.
+    allow_origins=["*"] if IS_PUBLIC_DEPLOY else LOCAL_DEV_ORIGINS,
+    # wildcard origin + credentials is invalid CORS; the UI is same-origin and uses no cookies
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def _block_cross_site_writes(request: Request, call_next):
+    """CORS alone does not stop a foreign page from sending a form/multipart POST (no preflight),
+    which would start solver jobs on a local workstation. Refuse writes from other origins."""
+    origin = request.headers.get("origin")
+    if (
+        not IS_PUBLIC_DEPLOY
+        and origin
+        and request.method not in ("GET", "HEAD", "OPTIONS")
+        and urlsplit(origin).netloc != request.headers.get("host", "")
+        and origin not in LOCAL_DEV_ORIGINS
+    ):
+        return JSONResponse({"detail": "Cross-site request blocked."}, status_code=403)
+    return await call_next(request)
 
 
 @dataclass

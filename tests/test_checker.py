@@ -43,13 +43,24 @@ def _rot_trans(
     return out
 
 
-def _run_cpp_checker(tmp_path: pathlib.Path, inp: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
+def _run_cpp_checker(
+    tmp_path: pathlib.Path,
+    inp: dict[str, Any],
+    out: dict[str, Any],
+    rotation_mode: str = "free",
+) -> dict[str, Any]:
     in_file = tmp_path / "in.json"
     out_file = tmp_path / "out.json"
     in_file.write_text(json.dumps(inp), encoding="utf-8")
     out_file.write_text(json.dumps(out), encoding="utf-8")
     proc = subprocess.run(
-        [str(CPP_BIN), "--input", str(in_file), "--output", str(out_file), "--json"],
+        [
+            str(CPP_BIN),
+            "--input", str(in_file),
+            "--output", str(out_file),
+            "--rotation-mode", rotation_mode,
+            "--json",
+        ],
         capture_output=True,
         text=True,
         check=False,
@@ -60,12 +71,17 @@ def _run_cpp_checker(tmp_path: pathlib.Path, inp: dict[str, Any], out: dict[str,
     return res
 
 
-def _assert_parity(tmp_path: pathlib.Path, inp: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
+def _assert_parity(
+    tmp_path: pathlib.Path,
+    inp: dict[str, Any],
+    out: dict[str, Any],
+    rotation_mode: str = "free",
+) -> dict[str, Any]:
     """Run Python and C++20 checkers and verify 100% agreement on every schema field."""
-    py_res = check_solution(inp, out)
+    py_res = check_solution(inp, out, rotation_mode=rotation_mode)
     if not CPP_BIN.exists():
         pytest.fail(f"Expected built C++20 checker binary at {CPP_BIN}")
-    cpp_res = _run_cpp_checker(tmp_path, inp, out)
+    cpp_res = _run_cpp_checker(tmp_path, inp, out, rotation_mode=rotation_mode)
 
     required_keys = {
         "valid",
@@ -691,19 +707,65 @@ def test_python_cli_json_matches_api(tmp_path: pathlib.Path, btc_example_input: 
     assert cli_res == api_res
 
 
-def test_ortho90_rotation_mode_policy() -> None:
+def test_ortho90_rotation_mode_policy(tmp_path: pathlib.Path) -> None:
     tri = [[0.0, 0.0], [120.0, 0.0], [35.0, 95.0]]
     inp = {"L": 1000, "W": 1000, "pieces": [{"id": "T", "quantity": 1, "vertices": tri}]}
 
-    # Exact 90-degree rotation must pass both free and ortho90
+    # Exact 90-degree rotation must pass both free and ortho90 (Python & C++20 parity)
     out_90 = {"placements": [{"set_id": 1, "piece_id": "T", "vertices": _rot_trans(tri, 90.0, 300.0, 300.0)}]}
-    res_90 = check_solution(inp, out_90, rotation_mode="ortho90")
+    res_90 = _assert_parity(tmp_path, inp, out_90, rotation_mode="ortho90")
     assert res_90["valid"] is True and res_90["n"] == 1
 
     # Arbitrary 37.4-degree rotation must pass free, but fail ortho90 with ROTATION_POLICY_VIOLATION
     out_37 = {"placements": [{"set_id": 1, "piece_id": "T", "vertices": _rot_trans(tri, 37.4, 300.0, 300.0)}]}
-    res_free = check_solution(inp, out_37, rotation_mode="free")
-    res_ortho = check_solution(inp, out_37, rotation_mode="ortho90")
+    res_free = _assert_parity(tmp_path, inp, out_37, rotation_mode="free")
+    res_ortho = _assert_parity(tmp_path, inp, out_37, rotation_mode="ortho90")
     assert res_free["valid"] is True and res_free["n"] == 1
     assert res_ortho["valid"] is False and res_ortho["n"] == 0
     assert any(e["code"] == "ROTATION_POLICY_VIOLATION" for e in res_ortho["errors"])
+
+
+def test_unicode_piece_id_escaped_json_parity(tmp_path: pathlib.Path) -> None:
+    inp = {
+        "L": 1000,
+        "W": 1000,
+        "pieces": [{"id": "Thân_trước_1", "quantity": 1, "vertices": [[0, 0], [100, 0], [100, 80], [0, 80]]}],
+    }
+    out = {
+        "placements": [
+            {"set_id": 1, "piece_id": "Thân_trước_1", "vertices": [[10, 10], [110, 10], [110, 90], [10, 90]]}
+        ]
+    }
+    res = _assert_parity(tmp_path, inp, out)
+    assert res["valid"] is True and res["n"] == 1
+
+
+def test_exact_tangent_circle_and_tight_kerf_grid(tmp_path: pathlib.Path) -> None:
+    # Circle diameter == W (r=750 on W=1500) touching both y=0 and y=W
+    inp_c = {"L": 6000, "W": 1500, "pieces": [{"id": "C750", "quantity": 1, "radius": 750}]}
+    out_c = {
+        "placements": [
+            {"set_id": 1, "piece_id": "C750", "center": [750.0, 750.0]},
+            {"set_id": 2, "piece_id": "C750", "center": [2251.0, 750.0]},
+            {"set_id": 3, "piece_id": "C750", "center": [3752.0, 750.0]},
+        ]
+    }
+    res_c = _assert_parity(tmp_path, inp_c, out_c)
+    assert res_c["valid"] is True and res_c["n"] == 3
+    assert res_c["min_clearance_mm"] == pytest.approx(1.0, abs=1e-7)
+
+    # Exact 5x2 grid of 100x100 tiles on L=504, W=201 -> optimal n=5
+    inp_g = {"L": 504, "W": 201, "pieces": [{"id": "T", "quantity": 2, "vertices": [[0, 0], [100, 0], [100, 100], [0, 100]]}]}
+    pls = []
+    for col in range(5):
+        x0 = col * 101.0
+        for row in range(2):
+            y0 = row * 101.0
+            pls.append({
+                "set_id": col + 1,
+                "piece_id": "T",
+                "vertices": [[x0, y0], [x0 + 100.0, y0], [x0 + 100.0, y0 + 100.0], [x0, y0 + 100.0]],
+            })
+    res_g = _assert_parity(tmp_path, inp_g, {"placements": pls})
+    assert res_g["valid"] is True and res_g["n"] == 5
+    assert res_g["min_clearance_mm"] == pytest.approx(1.0, abs=1e-7)
