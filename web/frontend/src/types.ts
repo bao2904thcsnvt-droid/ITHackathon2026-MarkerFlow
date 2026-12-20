@@ -150,7 +150,9 @@ export interface CompleteEventData {
   status: 'completed' | 'stopped' | 'error';
   elapsed_ms: number;
   engine: string;
-  placements: Placement[];
+  // null when identical to the last "layout" event (large layouts are sent only once)
+  placements: Placement[] | null;
+  placements_in_last_layout?: boolean;
   check_result: CheckResult | null;
   error_message: string | null;
 }
