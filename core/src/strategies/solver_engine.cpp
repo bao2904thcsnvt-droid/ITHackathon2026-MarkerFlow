@@ -278,6 +278,7 @@ SolveSummary solve_phase(const ProblemSpec& spec, const SolverConfig& cfg, const
                 bool incremental;
                 int angle_level;
                 int y_tracks;
+                bool ortho = false;  // run with the 0/90/180/270-degree models (see BUG-13 below)
             };
             std::vector<GlobalRecipe> recipes = {
                 // Goldilocks Mated Super-Pairs recipes (sweet spot y_weight = 0.05..0.11!)
@@ -299,6 +300,31 @@ SolveSummary solve_phase(const ProblemSpec& spec, const SolverConfig& cfg, const
                 // BUG-12: "Instant Bottom-Left" = 2 best mated recipes + incremental fallback only
                 recipes = {recipes[0], recipes[1], recipes.back()};
             }
+
+            // BUG-13: when small sets repeat many times the free-angle constructive can finish a few
+            // sets below the same recipe restricted to 0/90/180/270 deg (syn_16, 1-4 threads: 269 vs
+            // 271). An ortho layout is a valid free layout (same local frames, verified with free
+            // rules), so run that recipe in the free portfolio too. Only for "many small sets"
+            // (n_max >= 2 x pieces per set): on large garment sets (n_max ~16-40, 26-40 pieces) the
+            // extra recipe cost 1 set at 2 threads (set_000422) and never helped.
+            const bool add_ortho_recipe = !ortho90 &&
+                                          static_cast<int64_t>(n_max) * static_cast<int64_t>(total_qty) > 400 &&
+                                          n_max >= 2 * total_qty;
+            std::vector<PieceModel> ortho_models;
+            std::vector<MatedPairModel> ortho_pairs;
+            ConstraintContext ortho_ctx(spec.L, spec.W, cfg.clearance_safe, cfg.boundary_margin);
+            if (add_ortho_recipe) {
+                ortho_ctx.rotation.set_discrete_angles({0.0, kPi * 0.5, kPi, kPi * 1.5});
+                ortho_models.reserve(spec.pieces.size());
+                for (int i = 0; i < static_cast<int>(spec.pieces.size()); ++i) {
+                    ortho_models.push_back(build_piece_model(i, spec.pieces[i], true));
+                    ortho_pairs.push_back(build_mated_pair_model(ortho_models.back(), cfg.clearance_safe, true));
+                }
+                GlobalRecipe r = recipes[0];
+                r.ortho = true;
+                // index 0 on one thread (recipes then run in order), else start it alongside recipe 0
+                recipes.insert(recipes.begin() + (num_threads > 1 ? 1 : 0), r);
+            }
             const double tier1_limit = (cfg.strategy == StrategyMode::Fast)
                                            ? std::min(timer.hard_limit_sec(), 1.5)
                                            : std::min(timer.hard_limit_sec() * 0.42, 6.5);
@@ -310,6 +336,10 @@ SolveSummary solve_phase(const ProblemSpec& spec, const SolverConfig& cfg, const
             for (int ri = 0; ri < static_cast<int>(recipes.size()); ++ri) {
                 if (timer.expired() || timer.elapsed_sec() >= tier1_limit) continue;
                 if (atomic_best_n.load(std::memory_order_relaxed) >= n_max) continue;
+                const bool use_ortho = recipes[ri].ortho;
+                const std::vector<PieceModel>& rmodels = use_ortho ? ortho_models : models;
+                const ConstraintContext& rctx = use_ortho ? ortho_ctx : ctx;
+                const std::vector<MatedPairModel>* rpairs = use_ortho ? &ortho_pairs : &mated_pairs;
 
                 strategies::ConstructiveOptions opt;
                 opt.order_mode = recipes[ri].order;
@@ -326,7 +356,7 @@ SolveSummary solve_phase(const ProblemSpec& spec, const SolverConfig& cfg, const
                 opt.seed = cfg.seed + 100 + ri;
 
                 if (recipes[ri].incremental) {
-                    Solution s = strategies::run_incremental_constructive(spec, models, ctx, opt, timer);
+                    Solution s = strategies::run_incremental_constructive(spec, rmodels, rctx, opt, timer);
                     if (s.n_sets > atomic_best_n.load(std::memory_order_relaxed)) {
                         try_commit(std::move(s), "fast_constructive");
                     }
@@ -343,13 +373,13 @@ SolveSummary solve_phase(const ProblemSpec& spec, const SolverConfig& cfg, const
                 double used_len = 0.0;
                 double strip_limit = opt.transpose_sheet ? spec.L : -1.0;
                 if (!strategies::run_global_multiset_constructive(
-                        spec, models, ctx, probe_n, strip_limit, opt, timer, sol, used_len, &mated_pairs)) {
+                        spec, rmodels, rctx, probe_n, strip_limit, opt, timer, sol, used_len, rpairs)) {
                     // If transposed failed at probe_n, try one step lower if better than current best
                     if (opt.transpose_sheet && probe_n - 1 > atomic_best_n.load(std::memory_order_relaxed)) {
                         Solution s_lo;
                         double u_lo = 0.0;
                         if (strategies::run_global_multiset_constructive(
-                                spec, models, ctx, probe_n - 1, strip_limit, opt, timer, s_lo, u_lo, &mated_pairs) &&
+                                spec, rmodels, rctx, probe_n - 1, strip_limit, opt, timer, s_lo, u_lo, rpairs) &&
                             u_lo <= spec.L - cfg.boundary_margin + 1e-9) {
                             try_commit(std::move(s_lo), "transposed_constructive");
                         }
@@ -373,7 +403,7 @@ SolveSummary solve_phase(const ProblemSpec& spec, const SolverConfig& cfg, const
                         Solution s2;
                         double u2 = 0.0;
                         if (strategies::run_global_multiset_constructive(
-                                spec, models, ctx, n_jump, strip_limit, opt, timer, s2, u2, &mated_pairs)) {
+                                spec, rmodels, rctx, n_jump, strip_limit, opt, timer, s2, u2, rpairs)) {
                             if (u2 <= spec.L - cfg.boundary_margin + 1e-9) {
                                 try_commit(std::move(s2), st_name);
                                 if (n_jump >= n_max) break;
@@ -402,7 +432,7 @@ SolveSummary solve_phase(const ProblemSpec& spec, const SolverConfig& cfg, const
                             Solution sd;
                             double ud = 0.0;
                             if (strategies::run_global_multiset_constructive(
-                                    spec, models, ctx, n_down, -1.0, opt, timer, sd, ud, &mated_pairs)) {
+                                    spec, rmodels, rctx, n_down, -1.0, opt, timer, sd, ud, rpairs)) {
                                 if (ud <= spec.L - cfg.boundary_margin + 1e-9) {
                                     try_commit(std::move(sd), st_name);
                                 } else {
@@ -749,52 +779,30 @@ SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
     }
 
     PhaseOptions ph;
-    SolveSummary best;
-    bool have_best = false;
-
-    // BUG-13: 90-degree layouts are valid free-rotation layouts. On dense high-n sets a quick
-    // ortho90 floor stops free mode from finishing below what ortho90 reaches.
-    long long qty = 0;
     double set_area = 0.0;
-    for (const auto& p : spec.pieces) qty += std::max(0, p.quantity);
-    {
-        const bool ortho90 = (cfg.rotation_mode == RotationMode::Ortho90);
-        for (int i = 0; i < static_cast<int>(spec.pieces.size()); ++i) {
-            if (spec.pieces[i].quantity > 0) {
-                set_area += build_piece_model(i, spec.pieces[i], ortho90).area * spec.pieces[i].quantity;
-            }
-        }
+    for (int i = 0; i < static_cast<int>(spec.pieces.size()); ++i) {
+        if (spec.pieces[i].quantity <= 0) continue;
+        set_area += build_piece_model(i, spec.pieces[i], false).area * spec.pieces[i].quantity;
     }
     const double n_max_est = (set_area > 1e-12) ? std::floor(spec.L * spec.W / set_area) : 0.0;
-    // Only with >= 10 s: below that the split budget costs free mode more than the floor gains.
-    if (cfg.rotation_mode == RotationMode::Free && n_max_est * static_cast<double>(qty) > 400.0 && T >= 10.0) {
-        SolverConfig ortho = cfg;
-        ortho.rotation_mode = RotationMode::Ortho90;
-        ortho.time_limit_sec = std::min(0.2 * T, 20.0);
-        best = solve_phase(spec, ortho, ph);
-        have_best = true;
-        ph.truncate_progress = false;
-    }
 
     // Main search, keeping a slice of the budget for the exact-fit rescue below. Safety margins
     // only cost whole sets when few sets fit (n_max <= 12); large sets keep the full budget.
-    const bool rescue_worth_it = (n_max_est > 0.0 && n_max_est <= 12.0);
+    // BUG-12: "Fast" must stay instant, so it never pays for the rescue pass.
+    const bool rescue_worth_it =
+        cfg.strategy != StrategyMode::Fast && n_max_est > 0.0 && n_max_est <= 12.0;
     const double rescue_budget = (T >= 1.0 && rescue_worth_it) ? std::clamp(0.12 * T, 0.3, 3.0) : 0.0;
     const double overall_hard = SolveTimer(T).hard_limit_sec();
-    if (!have_best || !interrupted()) {  // always produce an output file
-        SolverConfig main_cfg = cfg;
-        main_cfg.time_limit_sec = std::max(0.05, T - elapsed() - rescue_budget);
-        ph.commit_floor = have_best ? best.best_solution.n_sets : 0;
-        ph.ts_offset_ms = static_cast<int64_t>(elapsed() * 1000.0);
-        SolveSummary main_res = solve_phase(spec, main_cfg, ph);
-        if (!have_best) {
-            best = std::move(main_res);
-            have_best = true;
-        } else {
-            take_better(best, std::move(main_res));
-        }
-        ph.truncate_progress = false;
+
+    SolverConfig main_cfg = cfg;
+    main_cfg.time_limit_sec = std::max(0.05, T - elapsed() - rescue_budget);
+    if (cfg.strategy == StrategyMode::Fast) {
+        // BUG-12: single constructive calls only watch the hard deadline, not tier1_limit, so cap
+        // the whole Fast run (~1.4 s internal deadline) instead of only the recipe start time.
+        main_cfg.time_limit_sec = std::min(main_cfg.time_limit_sec, 1.6);
     }
+    SolveSummary best = solve_phase(spec, main_cfg, ph);
+    ph.truncate_progress = false;
 
     // BUG-03 rescue: safety margins (1.0002 mm gap, 0.0001 mm border) lose sets on exact-fit
     // layouts (e.g. 2 x 100 mm + 1 mm gap on W = 201). Retry quickly with exact-fit spacing.

@@ -1416,10 +1416,12 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
           )}
         </div>
 
-        {/* Bottom-Right Interactive Minimap */}
+        {/* Bottom-Right Interactive Minimap (BUG-16: lifted above the coordinate pill when the
+            viewport is too narrow for both side by side: 64 px ruler + ~290 px pill + ~215 px map) */}
         <div
-          className="absolute bottom-9 right-3 z-20 rounded-lg border shadow-lg overflow-hidden backdrop-blur-md"
+          className="absolute right-3 z-20 rounded-lg border shadow-lg overflow-hidden backdrop-blur-md"
           style={{
+            bottom: viewportSize.width < 640 ? 72 : 36,
             backgroundColor: isDark ? 'rgba(11, 18, 32, 0.92)' : 'rgba(255, 255, 255, 0.94)',
             borderColor: 'var(--cad-border)',
           }}
