@@ -1,6 +1,7 @@
 # Datasets & local artifacts (never commit)
 data/
 build/
+.agents/skills/markerflow-harness/runs/
 *.tmp
 *.log
 
