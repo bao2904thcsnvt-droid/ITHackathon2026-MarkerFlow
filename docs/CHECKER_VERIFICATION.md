@@ -13,8 +13,11 @@ Kết quả kiểm tra trực tiếp trên trang web demo của BTC (`https://it
 
 - **Kiến trúc thực thi:** Chạy 100% phía trình duyệt (client-side React + Web Worker `layoutAnalysis.worker`). Không gọi backend API khi chấm và không cung cấp mã nguồn checker tải về.
 - **Chuẩn kiểm tra hình học:** Dùng tọa độ vector thực `double`, gốc $(0, 0)$ ở góc dưới-trái, $x$ sang phải ($L$), $y$ hướng lên ($W$), xoay ngược chiều kim đồng hồ, cấm lật gương, khe dao cắt $g = 1.0\text{ mm}$, sai số dung sai $\varepsilon \approx 10^{-6}\text{ mm}$.
-- **Hành vi UI đáng lưu ý khi thao tác với công cụ của BTC:**
-  - Khi bấm `Import layout`, checker kiểm tra cấu trúc và tính hợp lệ hình học cơ bản (số đỉnh, chống lật gương) ngay tại bước nhập file; nếu sai sẽ từ chối toàn bộ file với thông báo `Invalid layout file.`.
+- **Hành vi UI đáng lưu ý khi thao tác với công cụ demo web của BTC (`https://it-hackathon-2026.vercel.app/`):**
+  - Khi bấm `Import layout`, checker kiểm tra cấu trúc và tính hợp lệ hình học cơ bản (số đỉnh, chống lật gương, sai số khớp $\le 10^{-6}\text{ mm}$) ngay tại bước nhập file; nếu sai sẽ từ chối toàn bộ file với thông báo `Invalid layout file.`.
+  - **Giới hạn 400 mảnh trên canvas web demo:** Giao diện React chặn nhập quá 400 mảnh đặt (`The 400-piece limit has been reached to keep the app responsive.`).
+  - **Nút `Open JSON file` tự đổi tên `pieces[i].id` sang `"A"`, `"B"`, `"C"`...:** Để giữ nguyên `piece_id` gốc của file JSON khi demo trên web BTC, cần dán trực tiếp nội dung JSON đầu vào vào ô `JSON input` bên trái trước khi bấm `Import layout`.
+  - **Giới hạn góc xoay `{0°, 90°, 180°, 270°}` của trình `Import layout` trên bản web demo:** Dù đề thi chính thức và slide Luật 4/7 trên chính web ghi rõ góc xoay liên tục $[0^\circ, 360^\circ)$, thử nghiệm chẩn đoán trực tiếp ngày 20/12/2026 xác nhận trình `Import layout` phía web demo chấp nhận `0°, 90°, 180°, 270°` (đầu ra thực tế của Core Solver `build/solver` trên `Case A` đã được nhập sạch và chấm **`Status: VALID, Sets: 2, Waste area: 8,965,092.037 mm², Violations: 0`**), nhưng từ chối các góc lẻ (`45°, 30°, 15°, 1°, 0.5°`) bằng `Invalid layout file.`. Đội vẫn tuân thủ đúng đặc tả đề bài (xoay liên tục $[0, 2\pi)$ trong `core/` và `checker/`), đồng thời giữ kiến trúc `RotationPolicy` sẵn sàng khóa tập góc nếu BTC công bố thêm quy định.
   - Ô `JSON output` trên web tự đổi tên nhãn mảnh hiển thị theo vị trí (`A1`, `A2`, `B1`) và làm tròn số rất sát số nguyên (ví dụ `60.9999995` hiển thị thành `61`) khi hiển thị, nhưng bộ chấm nội bộ vẫn chấm bằng tọa độ thực nhập vào.
   - Khi xuất hiện **bất kỳ vi phạm nào** (`Status: INVALID`), bảng `CUTTING SUMMARY` của BTC luôn trả về `Sets: 0`, `Fabric waste ratio: 100.0%`, `Waste area: 9,000,000 mm²`.
 
