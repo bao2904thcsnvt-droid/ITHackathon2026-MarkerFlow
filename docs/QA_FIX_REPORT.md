@@ -1,9 +1,11 @@
 # Báo cáo sửa lỗi & Kiểm thử lại — QA Audit 22 lỗi (MarkerFlow Studio)
 
 - **Bản trước khi sửa:** `main@b10dade`
-- **Bản sau khi sửa:** `main@9307abd`, gồm 2 PR đã merge:
+- **Bản sau khi sửa:** `main` sau 4 PR đã merge:
   - [PR #1](https://github.com/bao2904thcsnvt-droid/ITHackathon2026-MarkerFlow/pull/1): sửa 22 lỗi (commit `fd2af69`, merge `d5d5d8f`)
   - [PR #2](https://github.com/bao2904thcsnvt-droid/ITHackathon2026-MarkerFlow/pull/2): sửa nốt CORS local, độ chính xác checker, CLI (commit `81b0556`, merge `9307abd`)
+  - [PR #3](https://github.com/bao2904thcsnvt-droid/ITHackathon2026-MarkerFlow/pull/3): thêm report này (merge `6c70992`)
+  - [PR #4](https://github.com/bao2904thcsnvt-droid/ITHackathon2026-MarkerFlow/pull/4): sửa nốt BUG-12, BUG-13, BUG-16
 - **Ngày test lại:** 2026-12-20. Windows 11, g++ 16.2 (MinGW), Python 3.14, 8 luồng CPU
 - **Nguồn lỗi:** `QA_AUDIT_REPORT.md` (22 lỗi: 2 P0, 7 P1, 9 P2, 4 P3)
 - **Đối chiếu thêm:** 3 patch của nhóm: `01_patch_core_quan.patch`, `02_patch_checker_tests_thien.patch`, `03_patch_web_nhan.patch`
@@ -14,23 +16,24 @@
 
 | Trạng thái | Số lỗi | Lỗi |
 |---|---|---|
-| ✅ Đã sửa, test lại đạt | 18 | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 14, 15, 17, 19, 20, 21, 22 |
-| ⚠️ Mới sửa một phần | 3 | 12, 13, 16 |
-| ⚠️ Phần tùy chọn chưa làm | 1 | 18 (phần 2: bỏ `numpy`) |
+| ✅ Đã sửa, test lại đạt | 21 | 01 → 17, 19 → 22 |
+| ✅ Đã sửa phần chính, phần tùy chọn chưa làm | 1 | 18 (phần 2: bỏ `numpy`, report gốc ghi là tùy chọn) |
 
-- **Không còn lỗi P0 hay P1 nào.** Ba lỗi còn mở đều là P2 (tốc độ / mật độ / giao diện màn hẹp), không làm sai kết quả hay crash.
-- Test trên `main@9307abd`:
+- **Cả 22 lỗi đã được sửa.** Chỉ còn phần tùy chọn của BUG-18 (bỏ phụ thuộc `numpy`) chưa làm.
+- Test trên bản cuối (PR #4):
   - core **10/10**
   - pytest **64/64**
   - fuzz backend **32/32**
-  - A/B 40 bộ: **0 INVALID, 0 quá giờ**
+  - A/B 40 bộ, 3 s, so với `b10dade` (8 luồng): mới hơn 1 bộ (`syn_23` 2 → 4), kém 0
+  - A/B 40 bộ, 3 s, so với `main@6c70992` (trước PR #4): 8 luồng +1/−0. 2 luồng +3/−1, trong đó −1 là nhiễu (xem mục 2)
+  - Mọi lần A/B: **0 INVALID, 0 quá giờ**
 - **Trang live `markerflow-studio.vercel.app` chưa được deploy lại.** Repo không có hook deploy, máy này cũng không có Vercel CLI.
 
 ---
 
 ## 2. Cách kiểm thử lại
 
-| Hạng mục | Cách chạy | Kết quả trên `9307abd` |
+| Hạng mục | Cách chạy | Kết quả trên bản cuối |
 |---|---|---|
 | Unit test core C++ | `build/test_core.exe` | **10/10 PASS** |
 | pytest | `pytest tests` | **64/64 PASS**, gồm cả test mới bên dưới |
@@ -39,6 +42,7 @@
 | ↳ test từ patch 02 | `tests/test_checker.py` | ortho90 parity Python↔C++, Unicode, tròn r=750 tiếp xúc 2 mép (n=3), lưới 5×2 khe đúng 1 mm (n=5) |
 | Solver đối kháng, bản cũ vs mới | 11 ca adversarial + quét số luồng + BUG-12/13, qua `exact_checker.py` | Mục 3.1 |
 | A/B 40 bộ | `hard_15` + 25 synthetic, 3 s, 8 luồng | mới > cũ: 1 bộ (`syn_23` 2 → 4), mới < cũ: 0, **0 INVALID, 0 quá giờ** |
+| A/B 40 bộ, PR #4 vs `main@6c70992` | như trên, 8 và 2 luồng | 8 luồng: +1 (`syn_19` 23 → 24), −0. 2 luồng: +3 (`syn_16` +4, `syn_19` +1, `set_000902` +1), −1 (`set_000134` 25 → 24). Bộ `set_000134` không bật recipe mới nên chạy y như main, và main tự dao động 24–25 ở bộ này. **0 INVALID, 0 quá giờ** |
 | Fuzz backend | 32 request đối kháng (TestClient) | **32/32 PASS** |
 | CLI | 15 bộ tham số sai, cả bản cũ và mới | Mục 3.1 |
 | Giao diện | Server local (thường + `VERCEL=1`), trình duyệt ở 640 / 800 / 1024 / 1211 px | Mục 3.3 |
@@ -66,10 +70,10 @@ Script test lại nằm ngoài repo (scratchpad): `retest_solver.py`, `retest_ba
 | BUG-09 | `--seed -1`, `--time-limit 0`, `nan`, `--threads -2` | rc=0, chạy với giá trị sai | báo lỗi, rc=2 | ✅ |
 | BUG-09 | `--time-limit 3abc`, `--threads 4x`, `--seed 7z` | rc=0, dùng phần số ở đầu | **rc=2** (PR #2) | ✅ |
 | BUG-09 | `checker_bin --rotation-mode ortho90 / diag` | không có cờ này | chạy được / báo lỗi rc=2 | ✅ |
-| BUG-12 | Fast, 1 luồng, 8 s, `03_complex_40pc` | 6.97 s | **1.62 s** | ✅ |
-| BUG-12 | Fast, 1 luồng, 8 s, `04_large_jacket` (n_max=7) | 5.36 s | **2.4–4.2 s** | ⚠️ còn chậm: pha rescue chạy thêm khi `n_max ≤ 12` |
-| BUG-13 | `syn_16`: free 2.5 s vs ortho90 2.0 s | 261 vs 269–271 | 261 vs 271 | ⚠️ còn lệch khi time limit ngắn (bản cũ cũng vậy) |
-| BUG-13 | `syn_16`: free 12 s vs ortho90 10 s | 277 vs 273 | **276 vs 273** | ✅ khi ≥ 10 s |
+| BUG-12 | Fast, 8 s, 4 sample curated, 1 và 8 luồng | 0.5–6.97 s | **0.42–1.54 s**, tất cả VALID (PR #4) | ✅ |
+| BUG-12 | ↳ đánh đổi | `03_complex` n=13, `01_trouser` n=14 (chạy 1.8–2.2 s) | n=12 / n=13 (chạy ≤ 1.54 s) | Fast giờ đúng nghĩa "tức thì"; Auto không đổi |
+| BUG-13 | `syn_16`: free 2.5 s, 1 / 2 / 4 / 8 / 16 luồng (ortho90 2.0 s = 271) | 1–4 luồng: **269** (< 271). 8 luồng: 261–275 tùy tải máy | **273** ở mọi số luồng (PR #4) | ✅ free ≥ ortho90 |
+| BUG-13 | `syn_16`: free 12 s vs ortho90 10 s | 277 vs 273 | ≥ 273 | ✅ |
 | Hồi quy | tọa độ âm, lệch gốc 1e5 | n=49 | n=49 | ✅ không đổi |
 | Hồi quy | 30 loại × 256 đỉnh, 3 s | n=5 (3.29 s và 2.96 s, **vượt giờ 1 lần**) | n=4 rồi n=5 (2.74 s, 2.41 s) | ⚠️ dao động. Có thể mất 1 bộ ở bài `n_max ≤ 12` khi time limit ngắn, vì rescue lấy 12% thời gian |
 
@@ -106,7 +110,7 @@ Script test lại nằm ngoài repo (scratchpad): `retest_solver.py`, `retest_ba
 | BUG-14 | Server `VERCEL=1` → mở AI & Privacy | `CLOUD CAD`, `Cloud Demo Container…`, không còn câu "100% Offline" | ✅ |
 | BUG-15 | File n_max=0 | `MAX 0`, `0 / 0 sets` (trước đây hiện `—`) | ✅ |
 | BUG-16 | Header, KPI ở 640 / 800 px | không tràn ngang. Sidebar 272 px. Tab drawer cuộn ngang được | ✅ |
-| BUG-16 | Minimap vs thanh tọa độ X/Y | **vẫn chồng nhau ở 640 px và 800 px** (1024 px thì không) | ⚠️ còn sót |
+| BUG-16 | Minimap vs thanh tọa độ X/Y ở 640 / 800 / 1024 px | không còn chồng nhau (PR #4): minimap tự nâng lên trên khi khung vẽ < 640 px | ✅ |
 | BUG-17 | UI cùng origin sau PR #2 | Run Solver → `/api/solve-stream` 200, `VALID ✓` | ✅ |
 | BUG-19 | Tab Rules ở chế độ 360° | `Grain-Line 90° / Ortho Lock STANDBY` | ✅ |
 | BUG-20 | ROI: baseline = 0, rồi = 90 | 0 giữ nguyên (không nhảy về 68). Với 90: `-90.00 pts` màu đỏ | ✅ |
@@ -119,7 +123,7 @@ Script test lại nằm ngoài repo (scratchpad): `retest_solver.py`, `retest_ba
 
 ---
 
-## 4. Toàn bộ thay đổi (`b10dade` → `9307abd`)
+## 4. Toàn bộ thay đổi (`b10dade` → `main` sau PR #4)
 
 ### 4.1 Solver C++ (`core/`)
 
@@ -131,12 +135,14 @@ Script test lại nằm ngoài repo (scratchpad): `retest_solver.py`, `retest_ba
 | `core/src/strategies/solver_engine.cpp` | `solve_problem` cũ đổi tên thành `solve_phase(spec, cfg, PhaseOptions)` (có `commit_floor`). `solve_problem` mới bọc ngoài, gồm các pha sau | | #1 |
 | | • Chế độ exact-fit (khe 1.0 mm, viền 0): dùng khi có mảnh chỉ vừa với viền 0 | 03 | #1 |
 | | • Pha rescue exact-fit (Fast): khi `n_max ≤ 12` và `n < n_max`. Lấy `clamp(12%·T, 0.3, 3)` s, kết thúc trong hạn chót tổng | 03 | #1 |
-| | • Sàn ortho90 cho chế độ free: khi `n_max·qty > 400` và `T ≥ 10 s`. Lấy `min(20%·T, 20)` s | 13 | #1 |
+| | • ~~Sàn ortho90 cho chế độ free (pha riêng, 20% thời gian, `T ≥ 10 s`)~~: bỏ ở PR #4 vì không giúp được gì | 13 | #1 |
 | | • Bỏ polish khi layout > 4000 mảnh hoặc còn < 0.3 s. Gọi `reserve_landing(1.5 × chi phí commit)` | 04 | #1 |
 | | • Bước kiểm tra cuối dùng lại kết quả verify của `try_commit` | 04 | #1 |
 | | • Fast: chỉ 3 recipe, `tier1_limit = min(hard, 1.5 s)` | 12 | #1 |
 | `core/src/main.cpp` | Bọc parse argv trong `try/catch`. Kiểm `seed ≥ 0`, `time_limit > 0` hữu hạn, `threads ≥ 0` | 09 | #1 |
 | `core/src/main.cpp` | `require_whole_number()`: số phải hợp lệ trọn chuỗi (`3abc`, `4x`, `7z` → rc=2) | 09 | #2 |
+| `core/src/strategies/solver_engine.cpp` | Free, khi bộ nhỏ lặp nhiều lần (`n_max·qty > 400` và `n_max ≥ 2·qty`): thêm 1 recipe mated dùng model 0/90/180/270° vào Tier 1 (đứng đầu khi 1 luồng). Layout ortho dùng chung hệ tọa độ nên hợp lệ ở free. Bộ áo quần lớn (n_max 16–40, 26–40 mảnh) không bật: thử bật cho cả loại này thì `set_000422` mất 1 bộ ở 2 luồng | 13 | #4 |
+| `core/src/strategies/solver_engine.cpp` | Fast: không chạy pha rescue, giới hạn tổng thời gian 1.6 s (hạn chót trong ~1.4 s) | 12 | #4 |
 
 ### 4.2 Checker (`checker/`)
 
@@ -160,7 +166,7 @@ Script test lại nằm ngoài repo (scratchpad): `retest_solver.py`, `retest_ba
 | `geometry.py` | `_polygon_fits_sheet` (quét góc 0.25°). Hình tròn có `2r > min(L,W)` → `n_max = 0` | 15 | #1 |
 | `adapters.py` | `tightest_gap.distance_mm` âm thì kẹp về 0, thêm `penetration_mm` | 11 | #1 |
 
-### 4.4 Frontend (`web/frontend/src/`): đều từ PR #1
+### 4.4 Frontend (`web/frontend/src/`): từ PR #1, trừ dòng ghi PR khác
 
 | File | Thay đổi | Lỗi |
 |---|---|---|
@@ -175,6 +181,7 @@ Script test lại nằm ngoài repo (scratchpad): `retest_solver.py`, `retest_ba
 | `components/ComplianceModal.tsx` | Nội dung theo `deploymentMode` (cloud / local) | 14 |
 | `components/KpiBanner.tsx` | `n_max = 0` hiện `0` | 15 |
 | `App.tsx`, `CadViewport.tsx` | Header co giãn, sidebar `272/310/345 px`, tab drawer cuộn ngang, `computeFitCamera` chừa 68 px cho toolbar | 16 |
+| `CadViewport.tsx` | Minimap nâng lên `bottom: 72px` khi khung vẽ < 640 px, không đè thanh tọa độ (PR #4) | 16 |
 | `components/ConstraintsPanel.tsx` | Grain-lock `ACTIVE` / `STANDBY` theo chế độ xoay | 19 |
 | `components/FactoryRoiPanel.tsx` | Định dạng số `en-US`, gain có dấu (âm màu đỏ), cho nhập 0 | 20 |
 | `App.tsx` | Badge `CONNECTING…`, bỏ lần gọi `/api/samples` thừa lúc mount | 21 |
@@ -205,8 +212,8 @@ Cả 3 patch được tạo trên `b10dade`, nên không apply thẳng lên main
 | 03 (web) | Validation, BOM, 400 thay 500, ErrorBoundary, null-guard, state, ROI… | ✅ có cách làm tương đương (PR #1) |
 | 01 (core) | Unicode, escape, CLI try/catch, Fast 3 recipe, dùng lại verify | ✅ có (PR #1) |
 | 01 (core) | CLI kiểm trọn chuỗi số | ✅ có (PR #2) |
-| 01 (core) | Seed ortho90 tiling trong Tier 1 ở **mọi** time limit | ❌ chưa lấy. Có thể giúp BUG-13 ở time limit ngắn; cần A/B |
-| 01 (core) | Rescue chạy ngay trước Tier 3 (`best==0` hoặc `util<0.65`, `n_max·qty ≤ 4000`) | ❌ chưa lấy. Có thể giúp BUG-12; cần A/B |
+| 01 (core) | Seed ortho90 trong Tier 1 ở mọi time limit | ✅ cùng ý tưởng, làm cách khác (PR #4): một recipe ortho chạy trong portfolio thay vì tiling probe |
+| 01 (core) | Rescue chạy ngay trước Tier 3 (`best==0` hoặc `util<0.65`, `n_max·qty ≤ 4000`) | Không lấy: main giữ rescue cuối (gated `n_max ≤ 12`), Fast bỏ rescue (PR #4) |
 | 01 (core) | `piece_fits_in_sheet` cộng dư 1e-9 khi margin = 0 | ❌ chưa lấy (nhỏ, an toàn) |
 | 01 (core) | `safe_tile_cap = 25000/qty` | Không cần: main chặn quá giờ bằng cách khác |
 
@@ -214,10 +221,7 @@ Cả 3 patch được tạo trên `b10dade`, nên không apply thẳng lên main
 
 ## 6. Việc còn lại
 
-1. **Deploy Vercel:** người giữ project deploy lại `markerflow-studio.vercel.app` từ `main@9307abd`. Trang live hiện vẫn là bản `b10dade`.
-2. **BUG-12:** không chạy rescue khi `strategy == fast`, hoặc giới hạn rescue ≤ 0.3 s. Khoảng 10 phút + A/B.
-3. **BUG-16:** dời minimap lên trên thanh tọa độ, hoặc thu nhỏ khi khung < 1024 px. Khoảng 20 phút.
-4. **BUG-13 ở time limit ngắn:** thử seed ortho90 trong Tier 1 (patch 01), A/B trên `hard_15` + synthetic. Khoảng 30 phút.
-5. **BUG-18 phần 2:** chuyển `web/backend/geometry.py` sang Python thuần, bỏ `numpy` (tùy chọn).
-6. Chưa benchmark ở time limit chính thức 120 s (mới đo ở 3 s, 8 s, 10–12 s).
-7. Lỗi có từ trước: tấm vải không tự vừa khung lúc mới tải trang.
+1. **Deploy Vercel:** người giữ project deploy lại `markerflow-studio.vercel.app` từ `main`. Trang live hiện vẫn là bản `b10dade`.
+2. **BUG-18 phần 2 (tùy chọn):** chuyển `web/backend/geometry.py` sang Python thuần, bỏ `numpy`.
+3. Chưa benchmark ở time limit chính thức 120 s (mới đo ở 3 s, 8 s, 10–12 s).
+4. Lỗi có từ trước, không thuộc 22 lỗi: tấm vải không tự vừa khung lúc mới tải trang.
