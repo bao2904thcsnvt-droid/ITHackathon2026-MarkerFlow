@@ -92,3 +92,18 @@ proposing edits and append verified results afterward.
      - **Tiêu chí 3 (20 pts — Business/PPJ Group Value):** Live **Factory ROI (PPJ)** tab in MarkerFlow Studio estimating fabric saved (m² & VND/month/year) & ESG waste reduction.
      - **Tiêu chí 6 (10 pts — Tie-Breaker #3):** In-app **AI & Privacy** compliance modal + `docs/AI_DISCLOSURE_AND_COMPLIANCE.md` (Luật AI 134/2025/QH15, Luật DLCN 91/2025/QH15) + `THIRD_PARTY_LICENSES.md`.
      - **Điều 12 Deliverables:** `docs/SLIDE_OUTLINE_12.md` (≤ 12 slides, 5-min pitch + team division) and `docs/VIDEO_DEMO_SCRIPT_3MIN.md` (≤ 3 min script).
+
+## Lesson 008 — QA Audit Fixes: Exact-Fit Rescue, Landing Reserve, Unicode IDs, Null-Safe Verify UI
+- **Date:** 2026-12-20
+- **Source:** `QA_AUDIT_REPORT.md` (22 bugs) on `main@b10dade`; A/B of old vs new `solver` on `hard_15` + 25 synthetic cases (3 s, 8 threads, `checker/exact_checker.py`).
+- **Evidence:**
+  - A/B 40 cases @ 3 s: new > base on 1 (`syn_23` n 2 → 4), new < base on 0, 0 INVALID, 0 over time.
+  - `adv_09` (L=101, two 50×50, exact 1 mm kerf) and `adv_12` (L=102): n 0 → 1. `r=750` circle on `W=1500`: n 0 → 2 (L=4500).
+  - `\uXXXX` piece ids (`"Th\u00e2n_tr\u01b0\u1edbc_1"`, surrogate-pair emoji) now round-trip as UTF-8: VALID instead of `UNKNOWN_PIECE_ID`.
+  - 40 circles r=1 @ `--time-limit 3`: 8.08 s → 2.97 s wall. Cause: `polish_solution_safety` costs ~0.1 ms per placed piece (2.9 s on 30k circles).
+- **Action / Guardrail:**
+  - Safety margins (`1.0002` gap, `0.0001` border) stay the default. Exact-fit spacing (`1.0` gap, `0` border) runs only when a piece fits *only* with zero border, or as a short Fast rescue when `n_max <= 12` and `n < n_max`; every commit still passes `verify_solution_exact`.
+  - A rescue that ran on every problem (12% of the budget) cost 1 set on 3 of 15 `hard_15` sets at 3 s: gate such phases by problem size.
+  - The ortho90 floor phase for free mode only pays off with >= 10 s budgets (at 2.5–3 s it lowered `syn_16` from 261 to 229).
+  - Skip polish on layouts > 4000 pieces; `reserve_landing()` pulls the deadline in by 1.5× the measured commit cost.
+  - First run of a freshly built `.exe` on Windows is slowed ~1 s by the antivirus scan: ignore it when timing.

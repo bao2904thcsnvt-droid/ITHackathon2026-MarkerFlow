@@ -314,6 +314,13 @@ def run_check_solution(
         except Exception:
             result["tightest_gap"] = None
 
+    # BUG-11: same sign convention as min_clearance_mm (overlap clamps to 0.0); the depth of an
+    # overlap is reported separately as penetration_mm.
+    gap = result.get("tightest_gap")
+    if isinstance(gap, dict) and isinstance(gap.get("distance_mm"), (int, float)) and gap["distance_mm"] < 0:
+        gap["penetration_mm"] = round(-float(gap["distance_mm"]), 6)
+        gap["distance_mm"] = 0.0
+
     return result
 
 

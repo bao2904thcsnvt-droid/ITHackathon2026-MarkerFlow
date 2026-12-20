@@ -100,6 +100,38 @@ private:
         ++pos_;
     }
 
+    unsigned int parse_hex4() {
+        if (pos_ + 4 > s_.size()) throw std::runtime_error("Invalid \\u escape");
+        unsigned int code = 0;
+        for (int k = 0; k < 4; ++k) {
+            char h = s_[pos_++];
+            code <<= 4;
+            if (h >= '0' && h <= '9') code |= static_cast<unsigned int>(h - '0');
+            else if (h >= 'a' && h <= 'f') code |= static_cast<unsigned int>(h - 'a' + 10);
+            else if (h >= 'A' && h <= 'F') code |= static_cast<unsigned int>(h - 'A' + 10);
+            else throw std::runtime_error("Invalid hex in \\u escape");
+        }
+        return code;
+    }
+
+    static void append_utf8(std::string& out, unsigned int cp) {
+        if (cp <= 0x7F) {
+            out.push_back(static_cast<char>(cp));
+        } else if (cp <= 0x7FF) {
+            out.push_back(static_cast<char>(0xC0 | ((cp >> 6) & 0x1F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else if (cp <= 0xFFFF) {
+            out.push_back(static_cast<char>(0xE0 | ((cp >> 12) & 0x0F)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else {
+            out.push_back(static_cast<char>(0xF0 | ((cp >> 18) & 0x07)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+    }
+
     std::string parse_string() {
         expect('"');
         std::string out;
@@ -119,21 +151,22 @@ private:
                     case 'r': out.push_back('\r'); break;
                     case 't': out.push_back('\t'); break;
                     case 'u': {
-                        if (pos_ + 4 > s_.size()) throw std::runtime_error("Invalid \\u escape");
-                        unsigned int code = 0;
-                        for (int k = 0; k < 4; ++k) {
-                            char h = s_[pos_++];
-                            code <<= 4;
-                            if (h >= '0' && h <= '9') code |= (h - '0');
-                            else if (h >= 'a' && h <= 'f') code |= (h - 'a' + 10);
-                            else if (h >= 'A' && h <= 'F') code |= (h - 'A' + 10);
-                            else throw std::runtime_error("Invalid hex in \\u escape");
+                        unsigned int code = parse_hex4();
+                        // UTF-16 surrogate pair (\uD83D\uDE00) -> one code point
+                        if (code >= 0xD800 && code <= 0xDBFF) {
+                            if (pos_ + 6 > s_.size() || s_[pos_] != '\\' || s_[pos_ + 1] != 'u') {
+                                throw std::runtime_error("Unpaired high surrogate in \\u escape");
+                            }
+                            pos_ += 2;
+                            unsigned int low = parse_hex4();
+                            if (low < 0xDC00 || low > 0xDFFF) {
+                                throw std::runtime_error("Invalid low surrogate in \\u escape");
+                            }
+                            code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                        } else if (code >= 0xDC00 && code <= 0xDFFF) {
+                            throw std::runtime_error("Unpaired low surrogate in \\u escape");
                         }
-                        if (code < 0x80) {
-                            out.push_back(static_cast<char>(code));
-                        } else {
-                            out.push_back('?');
-                        }
+                        append_utf8(out, code);
                         break;
                     }
                     default:
@@ -319,7 +352,15 @@ std::string escape_json_string(const std::string& in) {
             case '\n': out += "\\n"; break;
             case '\r': out += "\\r"; break;
             case '\t': out += "\\t"; break;
-            default: out.push_back(c); break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20) {
+                    char tmp[8];
+                    std::snprintf(tmp, sizeof(tmp), "\\u%04x", static_cast<unsigned int>(static_cast<unsigned char>(c)));
+                    out += tmp;
+                } else {
+                    out.push_back(c);  // UTF-8 bytes pass through unchanged (valid JSON)
+                }
+                break;
         }
     }
     return out;
@@ -462,8 +503,8 @@ bool write_solution_json_atomic(const std::string& output_path,
     return atomic_replace_file(tmp_path, output_path, err_msg);
 }
 
-ProgressLogger::ProgressLogger(const std::string& path) : path_(path) {
-    if (!path_.empty()) {
+ProgressLogger::ProgressLogger(const std::string& path, bool truncate) : path_(path) {
+    if (!path_.empty() && truncate) {
         std::error_code ec;
         std::filesystem::path p(path_);
         if (p.has_parent_path()) {
@@ -484,7 +525,7 @@ void ProgressLogger::log(int64_t ts_ms, const std::string& stage, int n,
     std::fprintf(fp,
                  "{\"ts_ms\": %lld, \"stage\": \"%s\", \"n\": %d, \"waste_area\": %.2f, "
                  "\"utilization\": %.4f, \"is_final\": %s}\n",
-                 static_cast<long long>(ts_ms),
+                 static_cast<long long>(ts_ms + ts_offset_ms_),
                  esc_stage.c_str(),
                  n,
                  waste_area,

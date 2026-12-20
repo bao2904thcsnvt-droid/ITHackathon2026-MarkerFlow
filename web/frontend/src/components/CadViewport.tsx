@@ -22,6 +22,7 @@ import type {
 } from '../types';
 import {
   chooseRulerStep,
+  errorPoint,
   formatArea,
   formatMm,
   getPieceColor,
@@ -54,6 +55,7 @@ interface CadViewportProps {
   onHighlightPiece: (pieceId: string | null) => void;
   activeErrorIndex: number | null;
   isSolving: boolean;
+  emptyHint?: string;
 }
 
 interface Camera {
@@ -86,6 +88,7 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
       onHighlightPiece,
       activeErrorIndex,
       isSolving,
+      emptyHint,
     },
     ref,
   ) {
@@ -139,7 +142,7 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
     const computeFitCamera = useCallback(
       (vw: number, vh: number): Camera => {
         const plotW = Math.max(120, vw - RULER_LEFT - 24);
-        const plotH = Math.max(120, vh - RULER_BOTTOM - 58);
+        const plotH = Math.max(120, vh - RULER_BOTTOM - 78);
         const pad = 28;
         const scale = Math.max(
           MIN_SCALE,
@@ -148,7 +151,7 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
         const sheetW = L * scale;
         const sheetH = W * scale;
         const originX = RULER_LEFT + (plotW - sheetW) * 0.5 + 12;
-        const originY = 48 + (plotH - sheetH) * 0.5 + sheetH;
+        const originY = 68 + (plotH - sheetH) * 0.5 + sheetH;
         return { scale, originX, originY };
       },
       [L, W],
@@ -655,7 +658,9 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
         ctx.save();
         for (let i = 0; i < Math.min(errors.length, 80); i++) {
           const err = errors[i];
-          const [ex, ey] = err.location;
+          const pt = errorPoint(err);
+          if (!pt) continue; // sheet-level error: listed in the panel, no marker
+          const [ex, ey] = pt;
           const sx = wxToSx(ex);
           const sy = wyToSy(ey);
           const isActive = activeErrorIndex === i;
@@ -710,14 +715,18 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
       if (prepared.length === 0 && !isSolving) {
         ctx.save();
         ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.45)' : 'rgba(71, 85, 105, 0.55)';
-        ctx.font = '500 13px "Inter", system-ui, sans-serif';
+        const hint = `Fabric Sheet ${L} × ${W} mm — ${emptyHint ?? 'Press "Run Solver" to generate an optimal marker'}`;
+        // shrink to fit the sheet so the hint never runs into the axis arrows on narrow screens
+        const maxW = Math.max(60, Math.abs(wxToSx(L) - wxToSx(0)) - 24);
+        let fontPx = 13;
+        ctx.font = `500 ${fontPx}px "Inter", system-ui, sans-serif`;
+        while (fontPx > 9 && ctx.measureText(hint).width > maxW) {
+          fontPx -= 1;
+          ctx.font = `500 ${fontPx}px "Inter", system-ui, sans-serif`;
+        }
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(
-          `Fabric Sheet ${L} × ${W} mm — Press "Run Solver" to generate live optimal marker`,
-          wxToSx(L * 0.5),
-          wyToSy(W * 0.5),
-        );
+        ctx.fillText(hint, wxToSx(L * 0.5), wyToSy(W * 0.5));
         ctx.restore();
       }
 
@@ -848,6 +857,7 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
       invalidSetIds,
       isDark,
       isSolving,
+      emptyHint,
       isolatedSetId,
       pieceOrderMap,
       pinnedPiece,
@@ -925,8 +935,10 @@ export const CadViewport = React.forwardRef<CadViewportHandle, CadViewportProps>
       if (errors.length > 0) {
         ctx.fillStyle = '#f43f5e';
         for (const err of errors.slice(0, 50)) {
+          const pt = errorPoint(err);
+          if (!pt) continue;
           ctx.beginPath();
-          ctx.arc(mx(err.location[0]), my(err.location[1]), 2.6, 0, Math.PI * 2);
+          ctx.arc(mx(pt[0]), my(pt[1]), 2.6, 0, Math.PI * 2);
           ctx.fill();
         }
       }

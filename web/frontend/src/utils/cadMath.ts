@@ -250,3 +250,11 @@ export function formatMm(v: number): string {
 export function formatArea(v: number): string {
   return Math.round(v).toLocaleString('en-US');
 }
+
+/** Error position on the sheet, or null for sheet-level errors that carry `location: null`. */
+export function errorPoint(err: { location?: [number, number] | null }): [number, number] | null {
+  const loc = err.location;
+  if (!Array.isArray(loc) || loc.length < 2) return null;
+  const [x, y] = loc;
+  return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null;
+}

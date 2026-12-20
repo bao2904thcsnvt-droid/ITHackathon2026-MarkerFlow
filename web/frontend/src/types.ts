@@ -53,7 +53,8 @@ export interface CheckerError {
   set_ids: number[];
   piece_indices: number[];
   message: string;
-  location: [number, number];
+  // null for sheet-level errors (INCOMPLETE_SET, UNKNOWN_PIECE_ID, INVALID_SCHEMA, ...)
+  location: [number, number] | null;
 }
 
 export interface TightestGap {

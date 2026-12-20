@@ -10,6 +10,7 @@ import asyncio
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -38,6 +39,7 @@ if __package__ in (None, ""):
         run_export_svg,
     )
     from web.backend.geometry import is_circle_piece, summarize_input
+    from checker.exact_checker import _parse_input_specs as parse_input_specs
 else:
     from .adapters import (
         REPO_ROOT,
@@ -50,6 +52,7 @@ else:
         run_export_svg,
     )
     from .geometry import is_circle_piece, summarize_input
+    from checker.exact_checker import _parse_input_specs as parse_input_specs  # repo root put on sys.path by .adapters
 
 SAMPLES_DIR = WEB_DIR / "samples"
 FRONTEND_DIST = WEB_DIR / "frontend" / "dist"
@@ -82,7 +85,8 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    # BUG-17: wildcard origin + credentials is invalid CORS; the UI is same-origin and uses no cookies.
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -139,33 +143,75 @@ class JobState:
 JOBS: Dict[str, JobState] = {}
 _SAMPLE_META_CACHE: Dict[str, Dict[str, Any]] = {}
 
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # BUG-05: cap request/upload size (10 MB)
+MAX_JOBS_KEPT = 50                   # BUG-17: finished /api/jobs kept in memory + on disk
+
+
+def _decode_json_bytes(raw: bytes, what: str) -> Any:
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=f"{what} is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.")
+    try:
+        # utf-8-sig: accept the BOM written by Windows Notepad / PowerShell (BUG-06)
+        return json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid JSON in {what}: {exc}")
+
+
+async def _read_upload_json(upload: UploadFile, what: str) -> Any:
+    return _decode_json_bytes(await upload.read(MAX_UPLOAD_BYTES + 1), what)
+
+
+async def _read_body_json(request: Request) -> Dict[str, Any]:
+    body = _decode_json_bytes(await request.body(), "request body")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
+    return body
+
+
+def _read_sample_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def _as_finite_float(name: str, value: Any) -> float:
+    try:
+        if isinstance(value, bool):
+            raise ValueError
+        out = float(value)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail=f"'{name}' must be a number.")
+    if not math.isfinite(out):
+        raise HTTPException(status_code=400, detail=f"'{name}' must be a finite number.")
+    return out
+
+
+def _as_int(name: str, value: Any) -> int:
+    out = _as_finite_float(name, value)
+    if out != int(out):
+        raise HTTPException(status_code=400, detail=f"'{name}' must be an integer.")
+    return int(out)
+
 
 def _validate_input_schema(data: Any) -> Dict[str, Any]:
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=400, detail="Input JSON must be an object with L, W, and pieces.")
-    if "L" not in data or "W" not in data or "pieces" not in data:
-        raise HTTPException(status_code=400, detail="Input JSON must contain 'L', 'W', and 'pieces'.")
+    """Same strict rules as the exact checker (BUG-05): finite non-bool numbers, integer
+    quantity >= 1, unique ids, exactly one of vertices/radius, [x, y] vertices, area > 0."""
     try:
-        L = float(data["L"])
-        W = float(data["W"])
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=400, detail="'L' and 'W' must be positive numbers.")
-    if L <= 0 or W <= 0:
-        raise HTTPException(status_code=400, detail="'L' and 'W' must be positive.")
-    pieces = data["pieces"]
-    if not isinstance(pieces, list) or len(pieces) == 0:
+        _, _, specs, _ = parse_input_specs(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not specs:
         raise HTTPException(status_code=400, detail="'pieces' must be a non-empty array.")
-    for idx, p in enumerate(pieces):
-        if not isinstance(p, dict) or "id" not in p:
-            raise HTTPException(status_code=400, detail=f"Piece #{idx} must have an 'id'.")
-        if is_circle_piece(p):
-            if float(p["radius"]) <= 0:
-                raise HTTPException(status_code=400, detail=f"Circle piece '{p['id']}' must have radius > 0.")
-        else:
-            verts = p.get("vertices")
-            if not isinstance(verts, list) or len(verts) < 3:
-                raise HTTPException(status_code=400, detail=f"Polygon piece '{p['id']}' must have >= 3 vertices.")
+    for pid, spec in specs.items():
+        if not spec.is_circle and spec.area <= 1e-9:
+            raise HTTPException(status_code=400, detail=f"Polygon piece '{pid}' has zero area (collinear vertices).")
     return data
+
+
+def _prune_finished_jobs() -> None:
+    finished = [jid for jid, j in JOBS.items() if j.status != "running"]
+    for jid in finished[: max(0, len(JOBS) - MAX_JOBS_KEPT)]:
+        job = JOBS.pop(jid, None)
+        if job is not None:
+            shutil.rmtree(job.run_dir, ignore_errors=True)
 
 
 def _sanitize_placements_for_export(
@@ -230,7 +276,7 @@ def _get_sample_meta(prefix: str, group: str, path: Path) -> Dict[str, Any]:
     if cached and cached.get("_mtime") == mtime:
         return {k: v for k, v in cached.items() if k != "_mtime"}
 
-    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw = _read_sample_json(path)
     summary = summarize_input(raw)
     meta = {
         "id": key,
@@ -434,7 +480,7 @@ async def api_samples(
 @app.get("/api/samples/{sample_id:path}")
 async def api_get_sample(sample_id: str) -> Dict[str, Any]:
     path = _resolve_sample_path(sample_id)
-    raw = _validate_input_schema(json.loads(path.read_text(encoding="utf-8")))
+    raw = _validate_input_schema(_read_sample_json(path))
     summary = summarize_input(raw)
     return {
         "sample_id": sample_id,
@@ -453,18 +499,11 @@ async def api_inspect_input(
     filename = "custom_input.json"
     if file is not None:
         filename = file.filename or filename
-        content = await file.read()
-        try:
-            raw = json.loads(content.decode("utf-8"))
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Invalid JSON file: {exc}")
+        raw = await _read_upload_json(file, "uploaded file")
     else:
-        try:
-            body = await request.json()
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Invalid JSON body: {exc}")
-        raw = body.get("input_data", body) if isinstance(body, dict) else body
-        if isinstance(body, dict) and body.get("filename"):
+        body = await _read_body_json(request)
+        raw = body.get("input_data", body)
+        if body.get("filename"):
             filename = str(body["filename"])
 
     validated = _validate_input_schema(raw)
@@ -494,42 +533,43 @@ async def _parse_solver_request(request: Request) -> Dict[str, Any]:
         if sample_id_val:
             sample_id = str(sample_id_val)
             path = _resolve_sample_path(sample_id)
-            input_data = json.loads(path.read_text(encoding="utf-8"))
+            input_data = _read_sample_json(path)
             label = path.name
         elif isinstance(upload, UploadFile):
-            raw_bytes = await upload.read()
-            input_data = json.loads(raw_bytes.decode("utf-8"))
+            input_data = await _read_upload_json(upload, "uploaded file")
             label = upload.filename or "uploaded.json"
         if form.get("time_limit") is not None:
-            time_limit = float(str(form.get("time_limit")))
+            time_limit = _as_finite_float("time_limit", str(form.get("time_limit")))
         if form.get("threads") is not None:
-            threads = int(str(form.get("threads")))
+            threads = _as_int("threads", str(form.get("threads")))
         if form.get("strategy") is not None:
             strategy = str(form.get("strategy"))
         if form.get("rotation_mode") is not None:
             rotation_mode = str(form.get("rotation_mode"))
         if form.get("seed") is not None:
-            seed = int(str(form.get("seed")))
+            seed = _as_int("seed", str(form.get("seed")))
     else:
-        body = await request.json()
+        body = await _read_body_json(request)
         sample_id = body.get("sample_id")
         if sample_id and not body.get("input_data"):
             path = _resolve_sample_path(str(sample_id))
-            input_data = json.loads(path.read_text(encoding="utf-8"))
+            input_data = _read_sample_json(path)
             label = body.get("label") or path.name
         elif body.get("input_data"):
             input_data = body["input_data"]
             label = body.get("label") or (str(sample_id) if sample_id else "Custom Input")
-        time_limit = float(body.get("time_limit", time_limit))
-        threads = int(body.get("threads", threads))
+        time_limit = _as_finite_float("time_limit", body.get("time_limit", time_limit))
+        threads = _as_int("threads", body.get("threads", threads))
         strategy = str(body.get("strategy", strategy))
         rotation_mode = str(body.get("rotation_mode", rotation_mode))
-        seed = int(body.get("seed", seed))
+        seed = _as_int("seed", body.get("seed", seed))
 
     if input_data is None:
         raise HTTPException(status_code=400, detail="Provide either 'sample_id', 'input_data', or uploaded 'file'.")
 
     validated = _validate_input_schema(input_data)
+    if seed < 0:
+        raise HTTPException(status_code=400, detail="'seed' must be >= 0.")
     if strategy not in ("auto", "fast", "block", "gls"):
         strategy = "auto"
     if rotation_mode not in ("free", "ortho90"):
@@ -809,6 +849,7 @@ async def api_create_job(request: Request) -> Dict[str, Any]:
         process=proc,
     )
     JOBS[job_id] = job
+    _prune_finished_jobs()
     asyncio.create_task(_monitor_job(job))
 
     return {
@@ -986,9 +1027,11 @@ async def api_export_job_svg(job_id: str) -> Response:
 
 @app.post("/api/export/svg")
 async def api_export_custom_svg(request: Request) -> Response:
-    body = await request.json()
+    body = await _read_body_json(request)
     input_data = _validate_input_schema(body.get("input_data"))
     output_data = body.get("output_data") or {"placements": []}
+    if not isinstance(output_data, dict) or not isinstance(output_data.get("placements", []), list):
+        raise HTTPException(status_code=400, detail="'output_data' must be an object with a 'placements' list.")
     check_result = body.get("check_result")
     svg_text = await asyncio.to_thread(run_export_svg, input_data, output_data, check_result)
     return Response(
@@ -1003,26 +1046,24 @@ async def api_verify(
     request: Request,
     input_file: Optional[UploadFile] = File(default=None),
     output_file: Optional[UploadFile] = File(default=None),
+    rotation_mode_form: Optional[str] = Form(default=None, alias="rotation_mode"),
 ) -> Dict[str, Any]:
     rotation_mode = "free"
     if input_file is not None and output_file is not None:
-        try:
-            input_data = json.loads((await input_file.read()).decode("utf-8"))
-            output_data = json.loads((await output_file.read()).decode("utf-8"))
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Invalid JSON upload: {exc}")
+        input_data = await _read_upload_json(input_file, "input file")
+        output_data = await _read_upload_json(output_file, "output file")
+        # BUG-09: multipart uploads carry the rotation mode as a form field
+        if rotation_mode_form in ("free", "ortho90"):
+            rotation_mode = rotation_mode_form
     else:
-        try:
-            body = await request.json()
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Invalid JSON payload: {exc}")
+        body = await _read_body_json(request)
         input_data = body.get("input_data")
         output_data = body.get("output_data")
-        if isinstance(body, dict) and body.get("rotation_mode") in ("free", "ortho90"):
+        if body.get("rotation_mode") in ("free", "ortho90"):
             rotation_mode = str(body["rotation_mode"])
 
     validated_in = _validate_input_schema(input_data)
-    if not isinstance(output_data, dict) or "placements" not in output_data:
+    if not isinstance(output_data, dict) or not isinstance(output_data.get("placements"), list):
         raise HTTPException(status_code=400, detail="Output JSON must contain a 'placements' list.")
 
     summary = summarize_input(validated_in)
@@ -1101,7 +1142,8 @@ async def serve_spa(full_path: str) -> Response:
         return JSONResponse({"detail": "Not found"}, status_code=404)
     if FRONTEND_DIST.is_dir():
         candidate = (FRONTEND_DIST / full_path).resolve()
-        if full_path and candidate.is_file() and str(candidate).startswith(str(FRONTEND_DIST.resolve())):
+        # BUG-17: real path containment check (startswith() also matches a sibling "dist_x" folder)
+        if full_path and candidate.is_file() and candidate.is_relative_to(FRONTEND_DIST.resolve()):
             return FileResponse(candidate)
         index_html = FRONTEND_DIST / "index.html"
         if index_html.is_file():

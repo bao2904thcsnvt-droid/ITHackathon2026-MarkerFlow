@@ -4,9 +4,11 @@ import { CheckCircle2, Lock, Scale, ShieldCheck, X } from 'lucide-react';
 interface ComplianceModalProps {
   open: boolean;
   onClose: () => void;
+  deploymentMode?: 'vercel' | 'local';
 }
 
-export const ComplianceModal: React.FC<ComplianceModalProps> = ({ open, onClose }) => {
+export const ComplianceModal: React.FC<ComplianceModalProps> = ({ open, onClose, deploymentMode }) => {
+  const isCloud = deploymentMode === 'vercel';
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -55,10 +57,20 @@ export const ComplianceModal: React.FC<ComplianceModalProps> = ({ open, onClose 
           <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 space-y-1">
             <div className="flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-400">
               <Lock className="w-4 h-4" />
-              100% Offline Local Execution • Zero PII • Bảo mật Rập Doanh nghiệp
+              {isCloud
+                ? 'Cloud Demo Container • Zero PII • Bảo mật Rập Doanh nghiệp'
+                : '100% Offline Local Execution • Zero PII • Bảo mật Rập Doanh nghiệp'}
             </div>
             <p className="opacity-90">
-              MarkerFlow Studio chạy hoàn toàn cục bộ trên máy trạm (0 kết nối internet/CDN khi vận hành).
+              {isCloud ? (
+                <>
+                  Bạn đang dùng bản demo Cloud: file được xử lý trong container tạm (stateless, chỉ lưu ở{' '}
+                  <code>/tmp</code> trong lúc chạy, không có database, không gọi API AI bên thứ ba). Bản dành cho
+                  nhà máy chạy <strong>100% offline on-premise</strong> trên máy trạm.{' '}
+                </>
+              ) : (
+                <>MarkerFlow Studio chạy hoàn toàn cục bộ trên máy trạm (0 kết nối internet/CDN khi vận hành). </>
+              )}
               Hệ thống <strong>không thu thập dữ liệu cá nhân (Zero PII)</strong> và tuyệt đối{' '}
               <strong>không gửi file rập thiết kế bí mật của doanh nghiệp / Nhà tài trợ (PPJ Group)</strong>{' '}
               ra bất kỳ API AI bên ngoài nào (tuân thủ Điều 10.4 &amp; Điều 11.3).

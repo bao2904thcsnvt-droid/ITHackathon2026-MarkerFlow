@@ -20,7 +20,7 @@ std::string read_file_all(const std::string& path) {
 }
 
 void print_usage() {
-    std::cerr << "Usage: checker_bin --input <in.json> --output <out.json> [--json]\n";
+    std::cerr << "Usage: checker_bin --input <in.json> --output <out.json> [--rotation-mode free|ortho90] [--json]\n";
 }
 
 }  // namespace
@@ -29,6 +29,7 @@ int main(int argc, char** argv) {
     std::string input_path;
     std::string output_path;
     bool as_json = false;
+    std::string rotation_mode = "free";
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -36,6 +37,12 @@ int main(int argc, char** argv) {
             input_path = argv[++i];
         } else if (arg == "--output" && i + 1 < argc) {
             output_path = argv[++i];
+        } else if (arg == "--rotation-mode" && i + 1 < argc) {
+            rotation_mode = argv[++i];
+            if (rotation_mode != "free" && rotation_mode != "ortho90") {
+                std::cerr << "Unknown rotation mode: " << rotation_mode << " (use free|ortho90)\n";
+                return 2;
+            }
         } else if (arg == "--json") {
             as_json = true;
         } else if (arg == "-h" || arg == "--help") {
@@ -56,7 +63,7 @@ int main(int argc, char** argv) {
     try {
         jmin::Value input_val = jmin::parse(read_file_all(input_path));
         jmin::Value output_val = jmin::parse(read_file_all(output_path));
-        checker::CheckResult res = checker::check_solution(input_val, output_val);
+        checker::CheckResult res = checker::check_solution(input_val, output_val, rotation_mode);
 
         if (as_json) {
             std::cout << checker::to_json(res) << "\n";

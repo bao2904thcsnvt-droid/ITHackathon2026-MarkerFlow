@@ -37,6 +37,7 @@ export const KpiBanner: React.FC<KpiBannerProps> = ({
 }) => {
   const nVal = checkResult ? checkResult.n : liveN;
   const nMax = summary?.n_max ?? 0;
+  const nMaxLabel = summary ? String(summary.n_max) : '—'; // BUG-15: n_max = 0 is a real value
   const utilPct = (checkResult ? checkResult.utilization : liveUtilization) * 100;
   const wasteArea = checkResult
     ? checkResult.waste_area
@@ -107,12 +108,12 @@ export const KpiBanner: React.FC<KpiBannerProps> = ({
             <Layers className="w-3 h-3 text-amber-400" />
             Sets (n)
           </span>
-          <span className="font-mono-cad">max {nMax || '—'}</span>
+          <span className="font-mono-cad">max {nMaxLabel}</span>
         </div>
         <div className="flex items-baseline gap-1.5 mt-0.5">
           <span className="font-mono-cad text-base font-bold text-amber-600 dark:text-amber-400">{nVal}</span>
           <span className="font-mono-cad text-[10px]" style={{ color: 'var(--cad-text-muted)' }}>
-            / {nMax || '—'} sets
+            / {nMaxLabel} sets
           </span>
         </div>
         <div className="h-1 w-full rounded-full bg-slate-500/20 mt-1 overflow-hidden">

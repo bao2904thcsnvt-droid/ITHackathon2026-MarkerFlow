@@ -61,7 +61,7 @@ import type {
   SystemInfo,
   WorkspaceMode,
 } from './types';
-import { getSetColor } from './utils/cadMath';
+import { errorPoint, getSetColor } from './utils/cadMath';
 
 const STRATEGIES: { id: SolverStrategy; name: string; desc: string }[] = [
   { id: 'auto', name: 'Auto', desc: 'Fast → Block → GLS' },
@@ -130,6 +130,8 @@ export default function App() {
   const [liveStage, setLiveStage] = useState('');
   const [elapsedMs, setElapsedMs] = useState(0);
   const [solverError, setSolverError] = useState<string | null>(null);
+  // BUG-06: input/upload problems are shown right under the dropzone, where the user just acted
+  const [inputError, setInputError] = useState<string | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
 
   // Viewport display options
@@ -200,8 +202,13 @@ export default function App() {
     };
   }, [appendLog]);
 
-  // Search samples debounced
+  // Search samples debounced (skip mount: the initial-load effect already fetched the list)
+  const isInitialSearchRef = useRef(true);
   useEffect(() => {
+    if (isInitialSearchRef.current) {
+      isInitialSearchRef.current = false;
+      return;
+    }
     const t = setTimeout(async () => {
       try {
         const res = await fetchSamples(sampleSearch, 40);
@@ -214,11 +221,27 @@ export default function App() {
     return () => clearTimeout(t);
   }, [sampleSearch]);
 
+  // BUG-07: a new input while a job streams would mix the old job's layouts into the new input
+  const cancelActiveSolve = useCallback(
+    (reason: string) => {
+      if (!solveAbortRef.current) return;
+      solveAbortRef.current.abort();
+      solveAbortRef.current = null;
+      activeRunCtxRef.current = null;
+      latestPlacementsRef.current = [];
+      setIsSolving(false);
+      appendLog(`Cancelled running job: ${reason}`);
+    },
+    [appendLog],
+  );
+
   const handleSelectSample = useCallback(
     async (sampleId: string) => {
       if (!sampleId) return;
+      cancelActiveSolve('sample changed');
       setSelectedSampleId(sampleId);
       setSolverError(null);
+      setInputError(null);
       try {
         const detail = await fetchSampleDetail(sampleId);
         setInputData(detail.input_data);
@@ -239,15 +262,19 @@ export default function App() {
           `Loaded sample ${detail.filename} (${detail.summary.L}×${detail.summary.W} mm, n_max=${detail.summary.n_max})`,
         );
       } catch (err) {
-        setSolverError(err instanceof Error ? err.message : 'Failed to load sample');
+        const msg = err instanceof Error ? err.message : 'Failed to load sample';
+        setInputError(msg);
+        appendLog(`ERROR: ${msg}`);
       }
     },
-    [appendLog],
+    [appendLog, cancelActiveSolve],
   );
 
   const handleUploadInputJson = useCallback(
     async (file: File) => {
+      cancelActiveSolve('new input uploaded');
       setSolverError(null);
+      setInputError(null);
       try {
         const res = await inspectInputFile(file);
         setSelectedSampleId('');
@@ -269,10 +296,12 @@ export default function App() {
           `Uploaded custom pattern ${res.filename} (${res.summary.L}×${res.summary.W} mm, ${res.summary.total_pieces_per_set} pcs/set)`,
         );
       } catch (err) {
-        setSolverError(err instanceof Error ? err.message : 'Invalid input JSON');
+        const msg = `${file.name}: ${err instanceof Error ? err.message : 'Invalid input JSON'}`;
+        setInputError(msg);
+        appendLog(`ERROR: ${msg}`);
       }
     },
-    [appendLog],
+    [appendLog, cancelActiveSolve],
   );
 
   const handleRunSolver = useCallback(async () => {
@@ -340,6 +369,7 @@ export default function App() {
         },
         {
           onMeta: (meta) => {
+            if (controller.signal.aborted) return; // stale job (BUG-07)
             runCtx.jobId = meta.job_id;
             runCtx.engine = meta.engine;
             setActiveJobId(meta.job_id);
@@ -348,6 +378,7 @@ export default function App() {
             );
           },
           onProgress: (data) => {
+            if (controller.signal.aborted) return; // stale job (BUG-07)
             collectedProgress.push(data);
             setProgressEvents((prev) => [...prev, data]);
             setLiveN(data.n);
@@ -357,6 +388,7 @@ export default function App() {
             setElapsedMs(data.ts_ms);
           },
           onLayout: (data: LayoutEventData) => {
+            if (controller.signal.aborted) return; // stale job (BUG-07)
             latestPlacementsRef.current = data.placements;
             setPlacements(data.placements);
             setLiveN(data.n);
@@ -365,6 +397,7 @@ export default function App() {
             setElapsedMs(data.ts_ms);
           },
           onComplete: (data: CompleteEventData) => {
+            if (controller.signal.aborted) return; // stale job (BUG-07)
             completed = true;
             solveAbortRef.current = null;
             activeRunCtxRef.current = null;
@@ -411,6 +444,7 @@ export default function App() {
             setHistory((prev) => [item, ...prev].slice(0, 30));
           },
           onError: (msg) => {
+            if (controller.signal.aborted) return; // stale job (BUG-07)
             completed = true;
             setSolverError(msg);
             appendLog(`ERROR: ${msg}`);
@@ -513,8 +547,11 @@ export default function App() {
       setActiveErrorIndex(null);
       try {
         const t0 = performance.now();
-        const res = await verifyFiles(inFile, outFile);
+        const res = await verifyFiles(inFile, outFile, rotationMode);
         const verifyMs = Math.max(1, Math.round(performance.now() - t0));
+        cancelActiveSolve('switched to verification');
+        setSelectedSampleId('');
+        setProgressEvents([]);
         setInputData(res.input_data);
         setSummary(res.summary);
         setPlacements(res.output_data.placements);
@@ -532,12 +569,13 @@ export default function App() {
         );
         setTimeout(() => viewportRef.current?.fitToScreen(), 60);
       } catch (err) {
+        setCheckResult(null); // do not leave the previous audit under the new error banner
         setVerifyErrorMsg(err instanceof Error ? err.message : 'Verification failed');
       } finally {
         setIsVerifying(false);
       }
     },
-    [appendLog],
+    [appendLog, cancelActiveSolve, rotationMode],
   );
 
   const handleLoadBrokenDemo = useCallback(async () => {
@@ -548,6 +586,9 @@ export default function App() {
       const t0 = performance.now();
       const res = await fetchBrokenDemo();
       const verifyMs = Math.max(1, Math.round(performance.now() - t0));
+      cancelActiveSolve('switched to verification');
+      setSelectedSampleId('');
+      setProgressEvents([]);
       setInputData(res.input_data);
       setSummary(res.summary);
       setPlacements(res.output_data.placements);
@@ -565,11 +606,12 @@ export default function App() {
       );
       setTimeout(() => viewportRef.current?.fitToScreen(), 60);
     } catch (err) {
+      setCheckResult(null);
       setVerifyErrorMsg(err instanceof Error ? err.message : 'Failed to load demo');
     } finally {
       setIsVerifying(false);
     }
-  }, [appendLog]);
+  }, [appendLog, cancelActiveSolve]);
 
   const handleDownloadBrokenFixture = useCallback(async () => {
     try {
@@ -589,12 +631,17 @@ export default function App() {
 
   const handleJumpToError = useCallback((idx: number, err: CheckerError) => {
     setActiveErrorIndex(idx);
+    const pt = errorPoint(err);
+    if (!pt) {
+      viewportRef.current?.fitToScreen(); // sheet-level error has no point to zoom to
+      return;
+    }
     const targetScale = err.code === 'CLEARANCE_VIOLATION' ? 18 : 2.2;
-    viewportRef.current?.zoomToPoint(err.location[0], err.location[1], targetScale);
+    viewportRef.current?.zoomToPoint(pt[0], pt[1], targetScale);
   }, []);
 
   const handleExportJson = useCallback(() => {
-    if (!inputData || placements.length === 0) return;
+    if (!inputData || !checkResult) return;
     // Competition-strict JSON output format (stateless client-side export)
     const clean = placements.map((pl) =>
       pl.center
@@ -613,7 +660,7 @@ export default function App() {
   }, [activeJobId, checkResult, inputData, liveN, placements]);
 
   const handleExportSvg = useCallback(async () => {
-    if (!inputData || placements.length === 0) return;
+    if (!inputData || !checkResult) return;
     try {
       const suffix = activeJobId ? `_${activeJobId}` : '';
       await downloadCustomSvg(
@@ -664,14 +711,15 @@ export default function App() {
     return Array.from(s).sort((a, b) => a - b);
   }, [placements]);
 
-  const canExport = placements.length > 0 && !isSolving;
+  // BUG-10: {"placements": []} (n = 0) is a valid, exportable answer
+  const canExport = Boolean(inputData && checkResult && !isSolving);
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-100 dark:bg-[#080c14] text-slate-900 dark:text-slate-100">
       {/* 1. Top Precision Studio Header */}
       <header className="flex items-center justify-between gap-3 px-3.5 h-12 border-b shrink-0 bg-white dark:bg-[#0e1522] border-slate-300 dark:border-[#1e2d42]">
         {/* Brand Identity */}
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
           <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500 to-blue-600 text-white shadow-sm shrink-0">
             <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.1">
               <path d="M3 19V5h18v14H3Z" strokeOpacity="0.4" />
@@ -682,11 +730,11 @@ export default function App() {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="text-sm font-bold tracking-tight truncate">MarkerFlow Studio</h1>
-              <span className="hidden sm:inline-block font-mono-cad text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 font-semibold">
-                {systemInfo?.deployment_mode === 'vercel' ? 'CLOUD CAD' : 'OFFLINE CAD'}
+              <span className="hidden lg:inline-block shrink-0 whitespace-nowrap font-mono-cad text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 font-semibold">
+                {systemInfo === null ? 'CONNECTING…' : systemInfo.deployment_mode === 'vercel' ? 'CLOUD CAD' : 'OFFLINE CAD'}
               </span>
             </div>
-            <p className="hidden md:block text-[10.5px] leading-none mt-0.5 truncate" style={{ color: 'var(--cad-text-muted)' }}>
+            <p className="hidden xl:block text-[10.5px] leading-none mt-0.5 truncate" style={{ color: 'var(--cad-text-muted)' }}>
               2D Irregular Marker Optimization · Exact 1.0 mm Kerf Audit
             </p>
           </div>
@@ -810,7 +858,7 @@ export default function App() {
       {/* 3. Main Split Workspace (Left Dock + Right CAD Viewport & Bottom Drawer) */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Left Control Dock */}
-        <aside className="w-[330px] xl:w-[355px] border-r flex flex-col shrink-0 overflow-hidden bg-white dark:bg-[#0e1522] border-slate-300 dark:border-[#1e2d42] text-slate-900 dark:text-slate-100">
+        <aside className="w-[272px] lg:w-[310px] xl:w-[345px] border-r flex flex-col shrink-0 overflow-hidden bg-white dark:bg-[#0e1522] border-slate-300 dark:border-[#1e2d42] text-slate-900 dark:text-slate-100">
           {mode === 'optimize' ? (
             <>
               {/* Dock Sub-Tabs */}
@@ -942,6 +990,14 @@ export default function App() {
                           <span>Drop Input JSON or click to browse</span>
                         </div>
                       </div>
+                      {inputError && (
+                        <div
+                          role="alert"
+                          className="rounded-lg border border-rose-500/50 bg-rose-500/15 p-2 text-[11px] text-rose-700 dark:text-rose-400 break-words"
+                        >
+                          {inputError}
+                        </div>
+                      )}
                     </section>
 
                     {/* Solver Strategy & Hyperparameters */}
@@ -1089,9 +1145,11 @@ export default function App() {
                           </label>
                           <input
                             type="number"
+                            min={0}
+                            step={1}
                             value={seed}
                             disabled={isSolving}
-                            onChange={(e) => setSeed(Number(e.target.value) || 0)}
+                            onChange={(e) => setSeed(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
                             className="w-full rounded-lg border px-2 py-1 text-xs font-mono-cad outline-none focus:border-cyan-400"
                             style={{
                               backgroundColor: 'var(--cad-panel-alt)',
@@ -1193,6 +1251,11 @@ export default function App() {
               input={inputData}
               placements={placements}
               checkResult={checkResult}
+              emptyHint={
+                mode === 'verify'
+                  ? 'Upload input.json + output.json to audit a layout'
+                  : 'Press "Run Solver" to generate an optimal marker'
+              }
               isDark={isDark}
               colorMode={colorMode}
               onColorModeChange={setColorMode}
@@ -1220,7 +1283,7 @@ export default function App() {
             <div
               className="flex items-center justify-between px-3 h-[34px] border-b shrink-0 border-slate-200 dark:border-[#162234]"
             >
-              <div className="flex items-center gap-1 text-[11px] font-semibold">
+              <div className="flex items-center gap-1 text-[11px] font-semibold min-w-0 flex-1 overflow-x-auto whitespace-nowrap">
                 <button
                   type="button"
                   onClick={() => {
@@ -1286,7 +1349,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setBottomExpanded((v) => !v)}
-                className="flex items-center gap-1 text-[11px] opacity-70 hover:opacity-100 px-1.5 py-0.5 rounded"
+                className="shrink-0 flex items-center gap-1 text-[11px] opacity-70 hover:opacity-100 px-1.5 py-0.5 rounded"
               >
                 {bottomExpanded ? (
                   <>
@@ -1426,7 +1489,11 @@ export default function App() {
           </div>
         </div>
       </div>
-      <ComplianceModal open={complianceOpen} onClose={() => setComplianceOpen(false)} />
+      <ComplianceModal
+        open={complianceOpen}
+        onClose={() => setComplianceOpen(false)}
+        deploymentMode={systemInfo?.deployment_mode}
+      />
     </div>
   );
 }

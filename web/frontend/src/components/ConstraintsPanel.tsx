@@ -55,7 +55,7 @@ export const ConstraintsPanel: React.FC<ConstraintsPanelProps> = ({
   ];
 
   const finalsModules = [
-    { icon: Compass, label: 'Grain-Line 90° / Ortho Lock', tag: 'ACTIVE', active: true },
+    { icon: Compass, label: 'Grain-Line 90° / Ortho Lock', tag: isOrtho ? 'ACTIVE' : 'STANDBY', active: isOrtho },
     { icon: Sparkles, label: 'Fabric Defect Zones', tag: 'HOOK READY', active: false },
     { icon: Grid, label: 'Multi-Width / Plaid Match', tag: 'EXTENSIBLE', active: false },
   ];

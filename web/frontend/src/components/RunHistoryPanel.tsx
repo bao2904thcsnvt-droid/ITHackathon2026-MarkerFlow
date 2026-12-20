@@ -72,6 +72,16 @@ export const RunHistoryPanel: React.FC<RunHistoryPanelProps> = ({
             <span style={{ color: 'var(--cad-text-muted)' }}>
               Δt: {deltaTime >= 0 ? `+${deltaTime}` : deltaTime} ms
             </span>
+            {(runA.label !== runB.label ||
+              runA.summary.L !== runB.summary.L ||
+              runA.summary.W !== runB.summary.W) && (
+              <span
+                className="px-1.5 py-0.5 rounded border border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold"
+                title="A and B were run on different inputs; deltas are not comparable"
+              >
+                Different inputs
+              </span>
+            )}
           </div>
         </div>
       )}
@@ -139,11 +149,11 @@ export const RunHistoryPanel: React.FC<RunHistoryPanelProps> = ({
                   <td className="py-1 px-2">
                     {chk?.valid ? (
                       <span className="inline-flex items-center gap-1 text-emerald-400">
-                        <CheckCircle2 className="w-3 h-3" /> VALID
+                        <CheckCircle2 className="w-3 h-3" /> VALID{run.status === 'stopped' ? ' · STOPPED' : ''}
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-rose-400">
-                        <XCircle className="w-3 h-3" /> INVALID
+                        <XCircle className="w-3 h-3" /> INVALID{run.status === 'stopped' ? ' · STOPPED' : ''}
                       </span>
                     )}
                   </td>

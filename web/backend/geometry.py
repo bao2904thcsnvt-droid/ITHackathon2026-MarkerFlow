@@ -151,21 +151,9 @@ def rigid_transform_error(
         err = np.hypot(pred_x - Y_cand[:, 0], pred_y - Y_cand[:, 1])
         return float(np.max(err)), theta
 
+    # BUG-18: no cyclic-shift matching. The official rule requires the output vertices in the
+    # same order as the input, so a rotated start vertex is a rigid-transform violation.
     best_err, best_theta = _best_proper_error(Y)
-    if best_err > 1e-6:
-        # Check cyclic shifts (same winding, different start vertex)
-        src_e0 = float(np.hypot(*(src_vertices[1] - src_vertices[0])))
-        dst_edges = np.hypot(
-            np.roll(dst_vertices[:, 0], -1) - dst_vertices[:, 0],
-            np.roll(dst_vertices[:, 1], -1) - dst_vertices[:, 1],
-        )
-        for shift in range(1, n):
-            if abs(float(dst_edges[shift]) - src_e0) < 0.1:
-                err, theta = _best_proper_error(np.roll(Y, -shift, axis=0))
-                if err < best_err:
-                    best_err, best_theta = err, theta
-                    if best_err <= 1e-9:
-                        break
 
     looks_flipped = False
     if best_err > 1e-6:
@@ -401,6 +389,23 @@ def aabb_distance(
     return math.hypot(dx, dy)
 
 
+def _polygon_fits_sheet(verts: List[List[float]], L: float, W: float) -> bool:
+    """True if some rotation (0.25 deg steps) puts the polygon's bounding box inside L x W."""
+    xmin, ymin, xmax, ymax = polygon_bbox(verts)
+    w, h = xmax - xmin, ymax - ymin
+    if (w <= L and h <= W) or (h <= L and w <= W):
+        return True
+    pts = [(float(v[0]), float(v[1])) for v in verts]
+    for k in range(720):
+        a = k * math.pi / 720.0
+        c, s = math.cos(a), math.sin(a)
+        xs = [x * c - y * s for x, y in pts]
+        ys = [x * s + y * c for x, y in pts]
+        if max(xs) - min(xs) <= L + 1e-6 and max(ys) - min(ys) <= W + 1e-6:
+            return True
+    return False
+
+
 def summarize_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
     """Compute piece summaries, set area, and theoretical upper bound n_max."""
     L = float(input_data["L"])
@@ -411,6 +416,7 @@ def summarize_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
     total_pieces_per_set = 0
     has_circles = False
     has_concave = False
+    any_piece_too_big = False
 
     for p in input_data.get("pieces", []):
         qty = int(p.get("quantity", 1))
@@ -418,6 +424,8 @@ def summarize_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
         if is_circle_piece(p):
             has_circles = True
             r = float(p["radius"])
+            if 2.0 * r > min(L, W) + 1e-6:
+                any_piece_too_big = True
             area = circle_area(r)
             set_area += area * qty
             piece_summaries.append({
@@ -438,6 +446,8 @@ def summarize_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
             if concave:
                 has_concave = True
             xmin, ymin, xmax, ymax = polygon_bbox(verts)
+            if not _polygon_fits_sheet(verts, L, W):
+                any_piece_too_big = True
             set_area += area * qty
             piece_summaries.append({
                 "id": str(p["id"]),
@@ -452,7 +462,8 @@ def summarize_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
                 "vertices": verts,
             })
 
-    n_max = int(fabric_area // set_area) if set_area > EPS else 0
+    # BUG-15: a piece that cannot fit the sheet at any rotation makes every set impossible.
+    n_max = int(fabric_area // set_area) if set_area > EPS and not any_piece_too_big else 0
     return {
         "L": L,
         "W": W,

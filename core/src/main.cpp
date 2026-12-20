@@ -3,7 +3,9 @@
 #include "core/types.hpp"
 #include "strategies/solver_engine.hpp"
 
+#include <cmath>
 #include <csignal>
+#include <stdexcept>
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
@@ -53,6 +55,7 @@ bool parse_rotation_mode(const std::string& s, nesting::RotationMode& out) {
 int main(int argc, char** argv) {
     nesting::SolverConfig cfg;
 
+    try {
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         auto need_val = [&](const std::string& flag) -> std::string {
@@ -72,7 +75,9 @@ int main(int argc, char** argv) {
         } else if (arg == "--threads" || arg == "-j") {
             cfg.threads = std::stoi(need_val(arg));
         } else if (arg == "--seed") {
-            cfg.seed = std::stoull(need_val(arg));
+            std::string sv = need_val(arg);
+            if (!sv.empty() && sv[0] == '-') throw std::invalid_argument("seed must be >= 0");
+            cfg.seed = std::stoull(sv);
         } else if (arg == "--strategy") {
             std::string s = need_val(arg);
             if (!parse_strategy(s, cfg.strategy)) {
@@ -97,6 +102,16 @@ int main(int argc, char** argv) {
             print_usage(argv[0]);
             return 2;
         }
+    }
+    } catch (const std::exception& ex) {
+        // Bad numeric value (e.g. --time-limit abc): clean usage error instead of std::terminate
+        std::cerr << "Error: invalid option value (" << ex.what() << ")\n";
+        print_usage(argv[0]);
+        return 2;
+    }
+    if (!(cfg.time_limit_sec > 0.0) || !std::isfinite(cfg.time_limit_sec) || cfg.threads < 0) {
+        std::cerr << "Error: --time-limit must be > 0 and --threads must be >= 0.\n";
+        return 2;
     }
 
     if (cfg.input_path.empty() || cfg.output_path.empty()) {
