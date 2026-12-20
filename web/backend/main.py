@@ -1,0 +1,855 @@
+"""
+MarkerFlow Studio — FastAPI Backend Server.
+Serves REST + SSE real-time optimization telemetry, Zero-Friction Solver & Checker adapters,
+independent solution verification, competition-spec JSON/SVG exports, and offline frontend build.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, AsyncGenerator, Dict, List, Optional
+
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+# Support running directly via `python web/backend/main.py` as well as `uvicorn web.backend.main:app`
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from web.backend.adapters import (
+        REPO_ROOT,
+        WEB_DIR,
+        get_engine_info,
+        launch_solver_subprocess,
+        read_output_json_safe,
+        read_progress_jsonl_safe,
+        run_check_solution,
+        run_export_svg,
+    )
+    from web.backend.geometry import is_circle_piece, summarize_input
+else:
+    from .adapters import (
+        REPO_ROOT,
+        WEB_DIR,
+        get_engine_info,
+        launch_solver_subprocess,
+        read_output_json_safe,
+        read_progress_jsonl_safe,
+        run_check_solution,
+        run_export_svg,
+    )
+    from .geometry import is_circle_piece, summarize_input
+
+SAMPLES_DIR = WEB_DIR / "samples"
+RUNS_DIR = Path(__file__).resolve().parent / "runs"
+FRONTEND_DIST = WEB_DIR / "frontend" / "dist"
+RUNS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+app = FastAPI(
+    title="MarkerFlow Studio API",
+    version="1.0.0",
+    description="Offline CAD Marker Making Solver, Real-time Telemetry & Exact 1mm Clearance Verifier",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@dataclass
+class JobState:
+    job_id: str
+    label: str
+    sample_id: Optional[str]
+    input_data: Dict[str, Any]
+    summary: Dict[str, Any]
+    time_limit: float
+    threads: int
+    strategy: str
+    seed: int
+    engine: str
+    engine_is_native: bool
+    run_dir: Path
+    input_path: Path
+    output_path: Path
+    progress_path: Path
+    created_at: float = field(default_factory=time.time)
+    started_monotonic: float = field(default_factory=time.monotonic)
+    elapsed_ms: int = 0
+    status: str = "running"  # running | completed | stopped | error
+    stop_requested: bool = False
+    error_message: Optional[str] = None
+    process: Optional[subprocess.Popen[bytes]] = None
+    progress_events: List[Dict[str, Any]] = field(default_factory=list)
+    latest_placements: List[Dict[str, Any]] = field(default_factory=list)
+    best_n: int = 0
+    check_result: Optional[Dict[str, Any]] = None
+    subscribers: List[asyncio.Queue[Optional[Dict[str, Any]]]] = field(default_factory=list)
+    done_event: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def broadcast(self, event_type: str, data: Dict[str, Any]) -> None:
+        msg = {"event": event_type, "data": data}
+        for q in list(self.subscribers):
+            try:
+                q.put_nowait(msg)
+            except asyncio.QueueFull:
+                pass
+
+    def close_subscribers(self) -> None:
+        for q in list(self.subscribers):
+            try:
+                q.put_nowait(None)
+            except asyncio.QueueFull:
+                pass
+
+
+JOBS: Dict[str, JobState] = {}
+_SAMPLE_META_CACHE: Dict[str, Dict[str, Any]] = {}
+
+
+def _validate_input_schema(data: Any) -> Dict[str, Any]:
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Input JSON must be an object with L, W, and pieces.")
+    if "L" not in data or "W" not in data or "pieces" not in data:
+        raise HTTPException(status_code=400, detail="Input JSON must contain 'L', 'W', and 'pieces'.")
+    try:
+        L = float(data["L"])
+        W = float(data["W"])
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="'L' and 'W' must be positive numbers.")
+    if L <= 0 or W <= 0:
+        raise HTTPException(status_code=400, detail="'L' and 'W' must be positive.")
+    pieces = data["pieces"]
+    if not isinstance(pieces, list) or len(pieces) == 0:
+        raise HTTPException(status_code=400, detail="'pieces' must be a non-empty array.")
+    for idx, p in enumerate(pieces):
+        if not isinstance(p, dict) or "id" not in p:
+            raise HTTPException(status_code=400, detail=f"Piece #{idx} must have an 'id'.")
+        if is_circle_piece(p):
+            if float(p["radius"]) <= 0:
+                raise HTTPException(status_code=400, detail=f"Circle piece '{p['id']}' must have radius > 0.")
+        else:
+            verts = p.get("vertices")
+            if not isinstance(verts, list) or len(verts) < 3:
+                raise HTTPException(status_code=400, detail=f"Polygon piece '{p['id']}' must have >= 3 vertices.")
+    return data
+
+
+def _sanitize_placements_for_export(
+    input_data: Dict[str, Any],
+    placements: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Ensure exported JSON matches the competition spec 100% strictly with no extra fields."""
+    piece_map = {str(p["id"]): p for p in input_data.get("pieces", [])}
+    clean: List[Dict[str, Any]] = []
+    for pl in placements:
+        pid = str(pl["piece_id"])
+        sid = int(pl["set_id"])
+        spec = piece_map.get(pid)
+        if spec and is_circle_piece(spec) and "center" in pl:
+            clean.append({
+                "set_id": sid,
+                "piece_id": pid,
+                "center": [float(pl["center"][0]), float(pl["center"][1])],
+            })
+        elif "vertices" in pl:
+            clean.append({
+                "set_id": sid,
+                "piece_id": pid,
+                "vertices": [[float(v[0]), float(v[1])] for v in pl["vertices"]],
+            })
+    return clean
+
+
+def _sample_roots() -> List[tuple[str, str, Path]]:
+    roots: List[tuple[str, str, Path]] = []
+    if SAMPLES_DIR.is_dir():
+        roots.append(("curated", "Curated Samples", SAMPLES_DIR))
+    synthetic_dir = REPO_ROOT / "tests" / "synthetic"
+    if synthetic_dir.is_dir():
+        roots.append(("synthetic", "Synthetic Tests", synthetic_dir))
+    train_dir = REPO_ROOT / "data" / "ITHackathon" / "train"
+    if train_dir.is_dir():
+        roots.append(("train", "ITHackathon Train", train_dir))
+    return roots
+
+
+def _resolve_sample_path(sample_id: str) -> Path:
+    parts = sample_id.split("/", 1)
+    if len(parts) != 2:
+        raise HTTPException(status_code=404, detail=f"Invalid sample_id '{sample_id}'.")
+    prefix, filename = parts
+    # Prevent path traversal
+    if ".." in filename or "/" in filename or "\\" in filename:
+        raise HTTPException(status_code=400, detail="Invalid sample filename.")
+    for pfx, _, directory in _sample_roots():
+        if pfx == prefix:
+            target = (directory / filename).resolve()
+            if target.parent == directory.resolve() and target.is_file():
+                return target
+    raise HTTPException(status_code=404, detail=f"Sample '{sample_id}' not found.")
+
+
+def _get_sample_meta(prefix: str, group: str, path: Path) -> Dict[str, Any]:
+    key = f"{prefix}/{path.name}"
+    mtime = path.stat().st_mtime
+    cached = _SAMPLE_META_CACHE.get(key)
+    if cached and cached.get("_mtime") == mtime:
+        return {k: v for k, v in cached.items() if k != "_mtime"}
+
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    summary = summarize_input(raw)
+    meta = {
+        "id": key,
+        "name": path.stem.replace("_", " "),
+        "filename": path.name,
+        "group": group,
+        "L": summary["L"],
+        "W": summary["W"],
+        "piece_types": summary["piece_types"],
+        "total_pieces_per_set": summary["total_pieces_per_set"],
+        "set_area": summary["set_area"],
+        "n_max": summary["n_max"],
+        "has_circles": summary["has_circles"],
+        "has_concave": summary["has_concave"],
+        "_mtime": mtime,
+    }
+    _SAMPLE_META_CACHE[key] = meta
+    return {k: v for k, v in meta.items() if k != "_mtime"}
+
+
+async def _monitor_job(job: JobState) -> None:
+    """
+    Tail progress.jsonl and output.json in real time while the solver runs,
+    pushing SSE progress + live layout previews whenever n increases,
+    then run Exact Checker on the best output at completion or early stop.
+    """
+    last_pos = 0
+    last_out_mtime = 0.0
+    last_pushed_n = -1
+
+    try:
+        while True:
+            # 1. Read any newly appended complete lines from progress.jsonl (Windows retry-safe)
+            if job.progress_path.is_file():
+                new_records, last_pos = await asyncio.to_thread(
+                    read_progress_jsonl_safe,
+                    job.progress_path,
+                    last_pos,
+                )
+                for rec in new_records:
+                    job.progress_events.append(rec)
+                    rec_n = int(rec.get("n", 0))
+                    if rec_n > job.best_n:
+                        job.best_n = rec_n
+                    job.broadcast("progress", rec)
+
+            # 2. Check if output.json was updated (Windows retry-safe atomic read)
+            if job.output_path.is_file():
+                try:
+                    mtime = job.output_path.stat().st_mtime
+                except OSError:
+                    mtime = 0.0
+                if mtime > last_out_mtime:
+                    out_data = await asyncio.to_thread(read_output_json_safe, job.output_path)
+                    if out_data is not None:
+                        last_out_mtime = mtime
+                        placements = out_data.get("placements", [])
+                        set_ids = {pl.get("set_id") for pl in placements if isinstance(pl, dict)}
+                        cur_n = len(set_ids)
+                        if cur_n >= last_pushed_n and (cur_n > last_pushed_n or len(placements) > len(job.latest_placements)):
+                            last_pushed_n = cur_n
+                            job.best_n = max(job.best_n, cur_n)
+                            job.latest_placements = placements
+                            used = cur_n * job.summary["set_area"]
+                            fabric_area = job.summary["fabric_area"]
+                            job.broadcast("layout", {
+                                "n": cur_n,
+                                "ts_ms": int((time.monotonic() - job.started_monotonic) * 1000),
+                                "waste_area": round(max(0.0, fabric_area - used), 4),
+                                "utilization": round((used / fabric_area) if fabric_area > 0 else 0.0, 6),
+                                "placements": placements,
+                            })
+
+            # 3. Check process exit
+            if job.process is not None and job.process.poll() is not None:
+                # Drain any final lines written just before exit
+                if job.progress_path.is_file():
+                    final_records, last_pos = await asyncio.to_thread(
+                        read_progress_jsonl_safe,
+                        job.progress_path,
+                        last_pos,
+                        4,
+                        0.02,
+                        True,
+                    )
+                    for rec in final_records:
+                        job.progress_events.append(rec)
+                        job.broadcast("progress", rec)
+                break
+
+            await asyncio.sleep(0.08)
+
+        # Final read of best output.json (retry-safe on Windows)
+        final_out = await asyncio.to_thread(read_output_json_safe, job.output_path)
+        if final_out is not None:
+            job.latest_placements = final_out.get("placements", [])
+
+        # Run Exact Checker (in thread pool so event loop stays responsive)
+        output_payload = {"placements": job.latest_placements}
+        check_res = await asyncio.to_thread(run_check_solution, job.input_data, output_payload)
+        job.check_result = check_res
+        job.best_n = int(check_res.get("n", 0))
+        job.elapsed_ms = int((time.monotonic() - job.started_monotonic) * 1000)
+
+        if job.stop_requested:
+            job.status = "stopped"
+        else:
+            rc = job.process.returncode if job.process else 0
+            if rc != 0 and not job.latest_placements:
+                stderr_txt = ""
+                if job.process and job.process.stderr:
+                    try:
+                        stderr_txt = job.process.stderr.read().decode("utf-8", errors="replace")[:500]
+                    except Exception:
+                        pass
+                job.status = "error"
+                job.error_message = f"Solver exited with code {rc}. {stderr_txt}".strip()
+            else:
+                job.status = "completed"
+
+        job.broadcast("complete", {
+            "job_id": job.job_id,
+            "status": job.status,
+            "elapsed_ms": job.elapsed_ms,
+            "engine": job.engine,
+            "placements": job.latest_placements,
+            "check_result": job.check_result,
+            "error_message": job.error_message,
+        })
+    except Exception as exc:
+        job.status = "error"
+        job.error_message = str(exc)
+        job.elapsed_ms = int((time.monotonic() - job.started_monotonic) * 1000)
+        job.broadcast("error", {"message": str(exc)})
+    finally:
+        job.done_event.set()
+        job.close_subscribers()
+
+
+# ---------------------------------------------------------------------------
+# API Endpoints
+# ---------------------------------------------------------------------------
+
+@app.get("/api/system")
+async def api_system() -> Dict[str, Any]:
+    info = get_engine_info()
+    return {
+        "app": "MarkerFlow Studio",
+        "version": "1.0.0",
+        "solver_engine": info.solver_engine,
+        "solver_is_native": info.solver_is_native,
+        "solver_path": info.solver_path,
+        "checker_engine": info.checker_engine,
+        "checker_is_native": info.checker_is_native,
+        "svg_engine": info.svg_engine,
+        "svg_is_native": info.svg_is_native,
+        "cpu_count": info.cpu_count,
+    }
+
+
+@app.get("/api/samples")
+async def api_samples(
+    q: Optional[str] = Query(default=None, description="Optional filename substring filter"),
+    train_limit: int = Query(default=30, ge=5, le=200),
+) -> Dict[str, Any]:
+    items: List[Dict[str, Any]] = []
+    train_total = 0
+    q_low = q.strip().lower() if q else ""
+
+    for prefix, group, directory in _sample_roots():
+        files = sorted(directory.glob("*.json"))
+        if prefix == "train":
+            train_total = len(files)
+            if q_low:
+                files = [f for f in files if q_low in f.name.lower()]
+            files = files[:train_limit]
+        else:
+            if q_low:
+                files = [f for f in files if q_low in f.name.lower()]
+
+        for path in files:
+            try:
+                items.append(_get_sample_meta(prefix, group, path))
+            except Exception:
+                continue
+
+    return {
+        "samples": items,
+        "train_total": train_total,
+    }
+
+
+@app.get("/api/samples/{sample_id:path}")
+async def api_get_sample(sample_id: str) -> Dict[str, Any]:
+    path = _resolve_sample_path(sample_id)
+    raw = _validate_input_schema(json.loads(path.read_text(encoding="utf-8")))
+    summary = summarize_input(raw)
+    return {
+        "sample_id": sample_id,
+        "name": path.stem.replace("_", " "),
+        "filename": path.name,
+        "input_data": raw,
+        "summary": summary,
+    }
+
+
+@app.post("/api/inspect-input")
+async def api_inspect_input(
+    request: Request,
+    file: Optional[UploadFile] = File(default=None),
+) -> Dict[str, Any]:
+    filename = "custom_input.json"
+    if file is not None:
+        filename = file.filename or filename
+        content = await file.read()
+        try:
+            raw = json.loads(content.decode("utf-8"))
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid JSON file: {exc}")
+    else:
+        try:
+            body = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid JSON body: {exc}")
+        raw = body.get("input_data", body) if isinstance(body, dict) else body
+        if isinstance(body, dict) and body.get("filename"):
+            filename = str(body["filename"])
+
+    validated = _validate_input_schema(raw)
+    summary = summarize_input(validated)
+    return {
+        "filename": filename,
+        "input_data": validated,
+        "summary": summary,
+    }
+
+
+@app.post("/api/jobs")
+async def api_create_job(request: Request) -> Dict[str, Any]:
+    content_type = request.headers.get("content-type", "")
+    sample_id: Optional[str] = None
+    label: str = "Custom Input"
+    input_data: Optional[Dict[str, Any]] = None
+    time_limit: float = 15.0
+    threads: int = min(4, os.cpu_count() or 4)
+    strategy: str = "auto"
+    seed: int = 42
+
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        upload = form.get("file")
+        sample_id_val = form.get("sample_id")
+        if sample_id_val:
+            sample_id = str(sample_id_val)
+            path = _resolve_sample_path(sample_id)
+            input_data = json.loads(path.read_text(encoding="utf-8"))
+            label = path.name
+        elif isinstance(upload, UploadFile):
+            raw_bytes = await upload.read()
+            input_data = json.loads(raw_bytes.decode("utf-8"))
+            label = upload.filename or "uploaded.json"
+        if form.get("time_limit") is not None:
+            time_limit = float(str(form.get("time_limit")))
+        if form.get("threads") is not None:
+            threads = int(str(form.get("threads")))
+        if form.get("strategy") is not None:
+            strategy = str(form.get("strategy"))
+        if form.get("seed") is not None:
+            seed = int(str(form.get("seed")))
+    else:
+        body = await request.json()
+        sample_id = body.get("sample_id")
+        if sample_id and not body.get("input_data"):
+            path = _resolve_sample_path(str(sample_id))
+            input_data = json.loads(path.read_text(encoding="utf-8"))
+            label = body.get("label") or path.name
+        elif body.get("input_data"):
+            input_data = body["input_data"]
+            label = body.get("label") or (str(sample_id) if sample_id else "Custom Input")
+        time_limit = float(body.get("time_limit", time_limit))
+        threads = int(body.get("threads", threads))
+        strategy = str(body.get("strategy", strategy))
+        seed = int(body.get("seed", seed))
+
+    if input_data is None:
+        raise HTTPException(status_code=400, detail="Provide either 'sample_id', 'input_data', or uploaded 'file'.")
+
+    validated = _validate_input_schema(input_data)
+    if strategy not in ("auto", "fast", "block", "gls"):
+        strategy = "auto"
+    time_limit = max(2.0, min(300.0, time_limit))
+    threads = max(1, min(64, threads))
+
+    summary = summarize_input(validated)
+    job_id = uuid.uuid4().hex[:10]
+    run_dir = RUNS_DIR / job_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    input_path = run_dir / "input.json"
+    output_path = run_dir / "output.json"
+    progress_path = run_dir / "progress.jsonl"
+    input_path.write_text(json.dumps(validated, separators=(",", ":")), encoding="utf-8")
+
+    proc, engine_name, is_native = launch_solver_subprocess(
+        input_path=input_path,
+        output_path=output_path,
+        progress_jsonl=progress_path,
+        time_limit=time_limit,
+        threads=threads,
+        seed=seed,
+        strategy=strategy,
+    )
+
+    job = JobState(
+        job_id=job_id,
+        label=label,
+        sample_id=sample_id,
+        input_data=validated,
+        summary=summary,
+        time_limit=time_limit,
+        threads=threads,
+        strategy=strategy,
+        seed=seed,
+        engine=engine_name,
+        engine_is_native=is_native,
+        run_dir=run_dir,
+        input_path=input_path,
+        output_path=output_path,
+        progress_path=progress_path,
+        process=proc,
+    )
+    JOBS[job_id] = job
+    asyncio.create_task(_monitor_job(job))
+
+    return {
+        "job_id": job_id,
+        "status": job.status,
+        "engine": job.engine,
+        "engine_is_native": job.engine_is_native,
+        "label": job.label,
+        "strategy": job.strategy,
+        "time_limit": job.time_limit,
+        "threads": job.threads,
+        "seed": job.seed,
+        "summary": job.summary,
+    }
+
+
+@app.get("/api/jobs/{job_id}")
+async def api_get_job(job_id: str) -> Dict[str, Any]:
+    job = JOBS.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
+    return {
+        "job_id": job.job_id,
+        "label": job.label,
+        "sample_id": job.sample_id,
+        "status": job.status,
+        "engine": job.engine,
+        "engine_is_native": job.engine_is_native,
+        "strategy": job.strategy,
+        "time_limit": job.time_limit,
+        "threads": job.threads,
+        "seed": job.seed,
+        "elapsed_ms": job.elapsed_ms if job.status != "running" else int((time.monotonic() - job.started_monotonic) * 1000),
+        "best_n": job.best_n,
+        "summary": job.summary,
+        "progress_events": job.progress_events,
+        "placements": job.latest_placements,
+        "check_result": job.check_result,
+        "error_message": job.error_message,
+    }
+
+
+@app.get("/api/jobs/{job_id}/stream")
+async def api_stream_job(job_id: str) -> StreamingResponse:
+    job = JOBS.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
+
+    queue: asyncio.Queue[Optional[Dict[str, Any]]] = asyncio.Queue(maxsize=256)
+    job.subscribers.append(queue)
+
+    async def event_gen() -> AsyncGenerator[str, None]:
+        try:
+            # Replay buffered progress & latest layout immediately for late joiners
+            for rec in list(job.progress_events):
+                yield f"event: progress\ndata: {json.dumps(rec)}\n\n"
+            if job.latest_placements:
+                used = job.best_n * job.summary["set_area"]
+                fa = job.summary["fabric_area"]
+                snap = {
+                    "n": job.best_n,
+                    "ts_ms": int((time.monotonic() - job.started_monotonic) * 1000),
+                    "waste_area": round(max(0.0, fa - used), 4),
+                    "utilization": round((used / fa) if fa > 0 else 0.0, 6),
+                    "placements": job.latest_placements,
+                }
+                yield f"event: layout\ndata: {json.dumps(snap)}\n\n"
+
+            if job.done_event.is_set():
+                done_payload = {
+                    "job_id": job.job_id,
+                    "status": job.status,
+                    "elapsed_ms": job.elapsed_ms,
+                    "engine": job.engine,
+                    "placements": job.latest_placements,
+                    "check_result": job.check_result,
+                    "error_message": job.error_message,
+                }
+                yield f"event: complete\ndata: {json.dumps(done_payload)}\n\n"
+                return
+
+            while True:
+                try:
+                    msg = await asyncio.wait_for(queue.get(), timeout=15.0)
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                if msg is None:
+                    break
+                yield f"event: {msg['event']}\ndata: {json.dumps(msg['data'])}\n\n"
+        finally:
+            if queue in job.subscribers:
+                job.subscribers.remove(queue)
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.post("/api/jobs/{job_id}/stop")
+async def api_stop_job(job_id: str) -> Dict[str, Any]:
+    job = JOBS.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
+
+    if job.status == "running":
+        job.stop_requested = True
+        proc = job.process
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+            # Wait briefly for clean flush, then force kill if stuck
+            try:
+                await asyncio.wait_for(asyncio.to_thread(proc.wait), timeout=1.5)
+            except asyncio.TimeoutError:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+        try:
+            await asyncio.wait_for(job.done_event.wait(), timeout=5.0)
+        except asyncio.TimeoutError:
+            pass
+
+    return {
+        "job_id": job.job_id,
+        "status": job.status,
+        "elapsed_ms": job.elapsed_ms,
+        "placements": job.latest_placements,
+        "check_result": job.check_result,
+    }
+
+
+@app.get("/api/jobs/{job_id}/export/json")
+async def api_export_job_json(job_id: str) -> Response:
+    job = JOBS.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
+    clean = _sanitize_placements_for_export(job.input_data, job.latest_placements)
+    payload = json.dumps({"placements": clean}, separators=(",", ":"))
+    filename = f"markerflow_{job.job_id}_n{job.best_n}.json"
+    return Response(
+        content=payload,
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/jobs/{job_id}/export/svg")
+async def api_export_job_svg(job_id: str) -> Response:
+    job = JOBS.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
+    output_payload = {"placements": job.latest_placements}
+    check_res = job.check_result
+    if check_res is None and job.latest_placements:
+        check_res = await asyncio.to_thread(run_check_solution, job.input_data, output_payload)
+    svg_text = await asyncio.to_thread(run_export_svg, job.input_data, output_payload, check_res)
+    filename = f"markerflow_{job.job_id}_n{job.best_n}.svg"
+    return Response(
+        content=svg_text,
+        media_type="image/svg+xml",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.post("/api/export/svg")
+async def api_export_custom_svg(request: Request) -> Response:
+    body = await request.json()
+    input_data = _validate_input_schema(body.get("input_data"))
+    output_data = body.get("output_data") or {"placements": []}
+    check_result = body.get("check_result")
+    svg_text = await asyncio.to_thread(run_export_svg, input_data, output_data, check_result)
+    return Response(
+        content=svg_text,
+        media_type="image/svg+xml",
+        headers={"Content-Disposition": 'attachment; filename="markerflow_verified.svg"'},
+    )
+
+
+@app.post("/api/verify")
+async def api_verify(
+    request: Request,
+    input_file: Optional[UploadFile] = File(default=None),
+    output_file: Optional[UploadFile] = File(default=None),
+) -> Dict[str, Any]:
+    if input_file is not None and output_file is not None:
+        try:
+            input_data = json.loads((await input_file.read()).decode("utf-8"))
+            output_data = json.loads((await output_file.read()).decode("utf-8"))
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid JSON upload: {exc}")
+    else:
+        try:
+            body = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid JSON payload: {exc}")
+        input_data = body.get("input_data")
+        output_data = body.get("output_data")
+
+    validated_in = _validate_input_schema(input_data)
+    if not isinstance(output_data, dict) or "placements" not in output_data:
+        raise HTTPException(status_code=400, detail="Output JSON must contain a 'placements' list.")
+
+    summary = summarize_input(validated_in)
+    check_res = await asyncio.to_thread(run_check_solution, validated_in, output_data)
+    info = get_engine_info()
+
+    return {
+        "input_data": validated_in,
+        "output_data": output_data,
+        "summary": summary,
+        "check_result": check_res,
+        "checker_engine": info.checker_engine,
+    }
+
+
+@app.get("/api/verify/demo-broken")
+async def api_verify_demo_broken() -> Dict[str, Any]:
+    """
+    Generate a deterministic intentionally flawed (input, output) pair for verifying
+    the Exact Checker UI: includes an OVERLAP, a <1.0mm CLEARANCE_VIOLATION,
+    and an OUT_OF_BOUNDS polygon.
+    """
+    sample_path = SAMPLES_DIR / "02_circles_and_concave.json"
+    input_data = json.loads(sample_path.read_text(encoding="utf-8"))
+    piece_map = {p["id"]: p for p in input_data["pieces"]}
+
+    def shift_poly(pid: str, dx: float, dy: float) -> List[List[float]]:
+        return [[round(x + dx, 3), round(y + dy, 3)] for x, y in piece_map[pid]["vertices"]]
+
+    # Build Set 1 with intentional overlap + clearance < 1mm + out-of-bounds
+    placements: List[Dict[str, Any]] = [
+        # Valid base placements
+        {"set_id": 1, "piece_id": "C_YOKE", "vertices": shift_poly("C_YOKE", 20, 20)},
+        # Intentional OVERLAP: L_BRACKET overlaps right edge of C_YOKE
+        {"set_id": 1, "piece_id": "L_BRACKET", "vertices": shift_poly("L_BRACKET", 220, 40)},
+        {"set_id": 1, "piece_id": "C_YOKE", "vertices": shift_poly("C_YOKE", 540, 20)},
+        {"set_id": 1, "piece_id": "L_BRACKET", "vertices": shift_poly("L_BRACKET", 840, 20)},
+        {"set_id": 1, "piece_id": "CHEVRON_WING", "vertices": shift_poly("CHEVRON_WING", 20, 340)},
+        # Intentional OUT_OF_BOUNDS: extends beyond L = 3200
+        {"set_id": 1, "piece_id": "CHEVRON_WING", "vertices": shift_poly("CHEVRON_WING", 3040, 1180)},
+        {"set_id": 1, "piece_id": "T_GUSSET", "vertices": shift_poly("T_GUSSET", 320, 340)},
+        # Intentional CLEARANCE_VIOLATION (0.45 mm < 1.0 mm) between CIRCLE_LARGE (R=135) and CIRCLE_MED (R=82)
+        # Center distance = 135 + 82 + 0.45 = 217.45 mm
+        {"set_id": 1, "piece_id": "CIRCLE_LARGE", "center": [1250.0, 200.0]},
+        {"set_id": 1, "piece_id": "CIRCLE_MED", "center": [1467.45, 200.0]},
+        {"set_id": 1, "piece_id": "CIRCLE_MED", "center": [1720.0, 200.0]},
+        {"set_id": 1, "piece_id": "CIRCLE_SMALL", "center": [1900.0, 120.0]},
+        {"set_id": 1, "piece_id": "CIRCLE_SMALL", "center": [2020.0, 120.0]},
+        {"set_id": 1, "piece_id": "CIRCLE_SMALL", "center": [2140.0, 120.0]},
+    ]
+    output_data = {"placements": placements}
+    summary = summarize_input(input_data)
+    check_res = await asyncio.to_thread(run_check_solution, input_data, output_data)
+    info = get_engine_info()
+
+    return {
+        "input_data": input_data,
+        "output_data": output_data,
+        "summary": summary,
+        "check_result": check_res,
+        "checker_engine": info.checker_engine,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Static Offline Frontend Hosting (web/frontend/dist)
+# ---------------------------------------------------------------------------
+
+if (FRONTEND_DIST / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIST / "assets")), name="assets")
+
+
+@app.get("/{full_path:path}")
+async def serve_spa(full_path: str) -> Response:
+    if full_path.startswith("api/"):
+        return JSONResponse({"detail": "Not found"}, status_code=404)
+    if FRONTEND_DIST.is_dir():
+        candidate = (FRONTEND_DIST / full_path).resolve()
+        if full_path and candidate.is_file() and str(candidate).startswith(str(FRONTEND_DIST.resolve())):
+            return FileResponse(candidate)
+        index_html = FRONTEND_DIST / "index.html"
+        if index_html.is_file():
+            return FileResponse(index_html)
+    return JSONResponse(
+        {
+            "app": "MarkerFlow Studio API",
+            "status": "Frontend not built yet. Run `npm run build` in web/frontend/.",
+        },
+        status_code=200,
+    )
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    port = int(os.environ.get("PORT", "8000"))
+    host = os.environ.get("HOST", "127.0.0.1")
+    print(f"MarkerFlow Studio starting at http://{host}:{port}")
+    uvicorn.run(app, host=host, port=port, log_level="info")

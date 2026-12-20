@@ -1,0 +1,91 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --cad-bg: #f1f5f9;
+    --cad-panel: #ffffff;
+    --cad-panel-alt: #f8fafc;
+    --cad-border: #cbd5e1;
+    --cad-border-subtle: #e2e8f0;
+    --cad-text: #0f172a;
+    --cad-text-muted: #475569;
+    --cad-canvas-bg: #e2e8f0;
+    --cad-sheet-bg: #ffffff;
+    --cad-accent: #0284c7;
+  }
+
+  .dark {
+    --cad-bg: #080c14;
+    --cad-panel: #0e1522;
+    --cad-panel-alt: #131c2c;
+    --cad-border: #1e2d42;
+    --cad-border-subtle: #162234;
+    --cad-text: #e2e8f0;
+    --cad-text-muted: #8fa3be;
+    --cad-canvas-bg: #070b11;
+    --cad-sheet-bg: #0f1826;
+    --cad-accent: #06b6d4;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    background-color: var(--cad-bg);
+    color: var(--cad-text);
+  }
+
+  button,
+  input,
+  select {
+    color: inherit;
+  }
+
+  .font-mono-cad {
+    font-family: "JetBrains Mono", Consolas, "Courier New", monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Precision thin scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.6);
+}
+
+/* Crisp range slider */
+input[type="range"].cad-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.28);
+  outline: none;
+}
+input[type="range"].cad-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #06b6d4;
+  border: 2px solid #0e1522;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(6, 182, 212, 0.45);
+}
