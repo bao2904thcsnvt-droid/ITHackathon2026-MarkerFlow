@@ -205,7 +205,11 @@ export async function stopSolverJob(jobId: string): Promise<{
   return handleJson(res);
 }
 
-export async function verifyFiles(inputFile: File, outputFile: File): Promise<{
+export async function verifyFiles(
+  inputFile: File,
+  outputFile: File,
+  rotationMode: RotationMode = 'free',
+): Promise<{
   input_data: MarkerInput;
   output_data: MarkerOutput;
   summary: InputSummary;
@@ -215,6 +219,7 @@ export async function verifyFiles(inputFile: File, outputFile: File): Promise<{
   const fd = new FormData();
   fd.append('input_file', inputFile);
   fd.append('output_file', outputFile);
+  fd.append('rotation_mode', rotationMode); // BUG-09: ortho90 is checked for uploaded files too
   const res = await fetch('/api/verify', { method: 'POST', body: fd });
   return handleJson(res);
 }

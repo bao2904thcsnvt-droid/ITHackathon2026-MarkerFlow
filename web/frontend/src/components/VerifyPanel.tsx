@@ -9,6 +9,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { CheckerError, CheckResult } from '../types';
+import { errorPoint } from '../utils/cadMath';
 
 interface VerifyPanelProps {
   checkResult: CheckResult | null;
@@ -210,10 +211,18 @@ export const VerifyPanel: React.FC<VerifyPanelProps> = ({
                       <span className="font-mono-cad text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-600 text-white">
                         #{idx + 1} {err.code}
                       </span>
-                      <span className="flex items-center gap-1 font-mono-cad text-[10px] font-semibold text-rose-700 dark:text-rose-300">
-                        <Crosshair className="w-3 h-3" />({err.location[0].toFixed(1)},{' '}
-                        {err.location[1].toFixed(1)})
-                      </span>
+                      {(() => {
+                        const pt = errorPoint(err);
+                        return pt ? (
+                          <span className="flex items-center gap-1 font-mono-cad text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                            <Crosshair className="w-3 h-3" />({pt[0].toFixed(1)}, {pt[1].toFixed(1)})
+                          </span>
+                        ) : (
+                          <span className="font-mono-cad text-[10px] font-semibold px-1.5 py-0.5 rounded border border-rose-500/40 text-rose-700 dark:text-rose-300">
+                            Sheet-level
+                          </span>
+                        );
+                      })()}
                     </div>
                     <div className="text-[11px] mt-1 leading-snug text-slate-800 dark:text-slate-200">{err.message}</div>
                   </button>

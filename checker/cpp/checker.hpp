@@ -59,7 +59,9 @@ inline std::string fmt_fixed(double v, int digits) {
     return oss.str();
 }
 
-inline CheckResult check_solution(const jmin::Value& input_data, const jmin::Value& output_data) {
+// rotation_mode: "free" (any angle) or "ortho90" (only 0/90/180/270 deg), same as exact_checker.py
+inline CheckResult check_solution(const jmin::Value& input_data, const jmin::Value& output_data,
+                                  const std::string& rotation_mode = "free") {
     if (!input_data.is_object()) throw std::runtime_error("Input JSON root must be an object.");
     const auto* L_val = input_data.get("L");
     const auto* W_val = input_data.get("W");
@@ -336,6 +338,22 @@ inline CheckResult check_solution(const jmin::Value& input_data, const jmin::Val
                         ") max vertex error " + fmt_fixed(rigid_err, 9) + " mm > 1e-6 mm" + hint + ".",
                     worst_pt
                 });
+            }
+            if (rotation_mode == "ortho90") {
+                constexpr double kHalfPi = 1.57079632679489661923;
+                const double q = theta / kHalfPi;
+                if (std::abs(q - std::round(q)) * kHalfPi > 1e-5) {
+                    invalid_sets.insert(sid);
+                    double deg = std::fmod(theta * 180.0 / 3.14159265358979323846 + 360.0, 360.0);
+                    res.errors.push_back({
+                        "ROTATION_POLICY_VIOLATION",
+                        {sid},
+                        {idx},
+                        "Polygon '" + spec.piece_id + "' (set " + std::to_string(sid) + ", idx " + std::to_string(idx) +
+                            ") angle " + fmt_fixed(deg, 4) + " deg violates ortho90 policy {0,90,180,270}.",
+                        fitted.empty() ? submitted[0] : fitted[0]
+                    });
+                }
             }
 
             geom::FittedPiece fp;

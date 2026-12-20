@@ -11,7 +11,7 @@ interface FactoryRoiPanelProps {
 function formatVnd(amount: number): string {
   if (amount >= 1_000_000_000) return `${(amount / 1_000_000_000).toFixed(2)} tỷ đ`;
   if (amount >= 1_000_000) return `${(amount / 1_000_000).toFixed(1)} triệu đ`;
-  return `${Math.round(amount).toLocaleString('vi-VN')} đ`;
+  return `${Math.round(amount).toLocaleString('en-US')} đ`;
 }
 
 export const FactoryRoiPanel: React.FC<FactoryRoiPanelProps> = ({
@@ -31,7 +31,8 @@ export const FactoryRoiPanel: React.FC<FactoryRoiPanelProps> = ({
 
   // Equivalent fabric saved per table to produce the SAME number of garment sets:
   // If baseline achieves U0 and MarkerFlow achieves U1 > U0, relative fabric reduction = (1 - U0/U1).
-  const gainPts = Math.max(0, activePct - baselinePct);
+  // BUG-20: signed gain (red when below baseline); savings stay >= 0
+  const gainPts = activePct - baselinePct;
   const relSavingRatio = activePct > baselinePct && activePct > 0 ? 1 - baselinePct / activePct : 0;
   const savedSqmPerTable = fabricSqmPerTable * relSavingRatio;
   const savedLinearMPerTable = rollWidthM > 0 ? savedSqmPerTable / rollWidthM : 0;
@@ -66,7 +67,10 @@ export const FactoryRoiPanel: React.FC<FactoryRoiPanelProps> = ({
               max={90}
               step={1}
               value={baselinePct}
-              onChange={(e) => setBaselinePct(Math.max(30, Math.min(90, Number(e.target.value) || 68)))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (e.target.value !== '' && Number.isFinite(v)) setBaselinePct(Math.max(0, Math.min(99, v)));
+              }}
               className="w-full rounded border px-2 py-1 text-xs font-mono-cad outline-none focus:border-cyan-400"
               style={{ backgroundColor: 'var(--cad-panel-alt)', borderColor: 'var(--cad-border)' }}
             />
@@ -81,7 +85,10 @@ export const FactoryRoiPanel: React.FC<FactoryRoiPanelProps> = ({
               max={1000000}
               step={10000}
               value={pricePerSqmVnd}
-              onChange={(e) => setPricePerSqmVnd(Math.max(0, Number(e.target.value) || 120000))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (e.target.value !== '' && Number.isFinite(v)) setPricePerSqmVnd(Math.max(0, v));
+              }}
               className="w-full rounded border px-2 py-1 text-xs font-mono-cad outline-none focus:border-cyan-400"
               style={{ backgroundColor: 'var(--cad-panel-alt)', borderColor: 'var(--cad-border)' }}
             />
@@ -96,7 +103,10 @@ export const FactoryRoiPanel: React.FC<FactoryRoiPanelProps> = ({
               max={50000}
               step={50}
               value={tablesPerMonth}
-              onChange={(e) => setTablesPerMonth(Math.max(1, Number(e.target.value) || 500))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (e.target.value !== '' && Number.isFinite(v)) setTablesPerMonth(Math.max(0, Math.round(v)));
+              }}
               className="w-full rounded border px-2 py-1 text-xs font-mono-cad outline-none focus:border-cyan-400"
               style={{ backgroundColor: 'var(--cad-panel-alt)', borderColor: 'var(--cad-border)' }}
             />
@@ -123,8 +133,13 @@ export const FactoryRoiPanel: React.FC<FactoryRoiPanelProps> = ({
             <TrendingUp className="w-3 h-3 text-emerald-400" />
             Vượt trội định mức
           </div>
-          <div className="font-mono-cad text-sm font-bold whitespace-nowrap text-emerald-600 dark:text-emerald-400 mt-1">
-            +{gainPts.toFixed(2)} pts
+          <div
+            className={`font-mono-cad text-sm font-bold whitespace-nowrap mt-1 ${
+              gainPts < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+            }`}
+          >
+            {gainPts >= 0 ? '+' : ''}
+            {gainPts.toFixed(2)} pts
           </div>
           <div className="font-mono-cad text-[10px] opacity-70 mt-0.5">
             Giảm {(relSavingRatio * 100).toFixed(1)}% vải
@@ -156,7 +171,7 @@ export const FactoryRoiPanel: React.FC<FactoryRoiPanelProps> = ({
             {formatVnd(monthlySavedVnd)}
           </div>
           <div className="font-mono-cad text-[10px] opacity-75 mt-0.5">
-            {Math.round(monthlySavedSqm).toLocaleString('vi-VN')} m²/tháng
+            {Math.round(monthlySavedSqm).toLocaleString('en-US')} m²/tháng
           </div>
         </div>
 
@@ -171,7 +186,7 @@ export const FactoryRoiPanel: React.FC<FactoryRoiPanelProps> = ({
             {formatVnd(annualSavedVnd)}
           </div>
           <div className="font-mono-cad text-[10px] opacity-75 mt-0.5">
-            -{Math.round(annualSavedSqm).toLocaleString('vi-VN')} m² vải thừa
+            -{Math.round(annualSavedSqm).toLocaleString('en-US')} m² vải thừa
           </div>
         </div>
       </div>

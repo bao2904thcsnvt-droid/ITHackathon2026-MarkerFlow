@@ -36,11 +36,16 @@ int resolve_thread_count(int requested) {
     return std::min(16, hw);
 }
 
-} // namespace
+struct PhaseOptions {
+    int commit_floor = 0;          // an earlier phase already wrote a verified n = floor layout
+    bool truncate_progress = true;
+    int64_t ts_offset_ms = 0;
+};
 
-SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
+SolveSummary solve_phase(const ProblemSpec& spec, const SolverConfig& cfg, const PhaseOptions& ph) {
     SolveTimer timer(cfg.time_limit_sec);
-    ProgressLogger logger(cfg.progress_jsonl_path);
+    ProgressLogger logger(cfg.progress_jsonl_path, ph.truncate_progress);
+    logger.set_ts_offset_ms(ph.ts_offset_ms);
 
     SolveSummary summary;
     const double sheet_area = spec.L * spec.W;
@@ -94,9 +99,11 @@ SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
         empty_sol.utilization = 0.0;
         empty_sol.stage = "preprocess";
 
-        std::string err;
-        write_solution_json_atomic(cfg.output_path, spec, models, empty_sol, &err);
-        logger.log(timer.elapsed_ms(), "preprocess", 0, sheet_area, 0.0, true);
+        if (ph.commit_floor == 0) {
+            std::string err;
+            write_solution_json_atomic(cfg.output_path, spec, models, empty_sol, &err);
+        }
+        logger.log(timer.elapsed_ms(), "preprocess", 0, sheet_area, 0.0, false);
 
         summary.best_solution = empty_sol;
         summary.elapsed_sec = timer.elapsed_sec();
@@ -130,7 +137,7 @@ SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
     best_verif.valid = true;
     best_verif.min_pair_distance = 1e9;
 
-    std::atomic<int> atomic_best_n{0};
+    std::atomic<int> atomic_best_n{ph.commit_floor};
     std::atomic<int64_t> last_log_ms{-1000};
     bool output_written = false;
 
@@ -138,9 +145,14 @@ SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
         if (cand.n_sets <= atomic_best_n.load(std::memory_order_relaxed)) {
             return false;
         }
+        const double commit_t0 = timer.elapsed_sec();
         // Tier 4: Safety polish + independent Internal Exact Verifier (with %.10f rounding!)
         Solution polished = cand;
-        strategies::polish_solution_safety(spec, models, ctx, polished);
+        // BUG-04: polish costs ~0.1 ms per placed piece (2.9 s on 30k circles) and is only an extra
+        // buffer on top of the safe clearance; skip it on huge layouts or when time is short.
+        if (polished.items.size() <= 4000 && timer.remaining_sec() > 0.3) {
+            strategies::polish_solution_safety(spec, models, ctx, polished);
+        }
         auto rep = verify_solution_exact(spec, models, polished, kDefaultClearance, true, &ctx.rotation);
         if (!rep.valid) {
             // Fallback to unpolished candidate if polish failed (defensive)
@@ -152,7 +164,7 @@ SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
         }
 
         std::lock_guard<std::mutex> lk(best_mu);
-        if (polished.n_sets <= best_sol.n_sets) {
+        if (polished.n_sets <= best_sol.n_sets || polished.n_sets <= ph.commit_floor) {
             return false;
         }
         polished.waste_area = std::max(0.0, sheet_area - polished.n_sets * set_area);
@@ -171,6 +183,10 @@ SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
         int64_t now_ms = timer.elapsed_ms();
         last_log_ms.store(now_ms, std::memory_order_relaxed);
         logger.log(now_ms, stage, best_sol.n_sets, best_sol.waste_area, best_sol.utilization, false);
+
+        // BUG-04: polish + verify + write of a bigger layout costs about as much again; keep that
+        // much (x1.5) in reserve so the last commit can never push us past --time-limit.
+        timer.reserve_landing(1.5 * (timer.elapsed_sec() - commit_t0));
 
         if (best_sol.n_sets >= n_max) {
             timer.request_stop(); // Mathematically optimal n == n_max achieved!
@@ -279,8 +295,12 @@ SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
                 {strategies::PieceOrderMode::AreaDesc, strategies::PlacementScoreMode::MinMaxXBottom, 0.08, false, false, false, true, 0, 18}
             };
 
+            if (cfg.strategy == StrategyMode::Fast) {
+                // BUG-12: "Instant Bottom-Left" = 2 best mated recipes + incremental fallback only
+                recipes = {recipes[0], recipes[1], recipes.back()};
+            }
             const double tier1_limit = (cfg.strategy == StrategyMode::Fast)
-                                           ? timer.hard_limit_sec()
+                                           ? std::min(timer.hard_limit_sec(), 1.5)
                                            : std::min(timer.hard_limit_sec() * 0.42, 6.5);
 
             int g_threads = std::min(num_threads, static_cast<int>(recipes.size()));
@@ -662,16 +682,17 @@ SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
         heartbeat_thread.join();
     }
 
-    // Ensure output file is ALWAYS written even if n == 0
-    if (!output_written) {
+    // Ensure output file is ALWAYS written even if n == 0 (unless an earlier phase already wrote it)
+    if (!output_written && ph.commit_floor == 0) {
         std::string err;
         write_solution_json_atomic(cfg.output_path, spec, models, best_sol, &err);
     }
 
-    // Final independent verification check & final progress JSONL line
-    auto final_rep = verify_solution_exact(spec, models, best_sol, kDefaultClearance, true, &ctx.rotation);
-    logger.log(timer.elapsed_ms(), best_sol.stage, best_sol.n_sets,
-               best_sol.waste_area, best_sol.utilization, true);
+    // Committed layouts were already verified exactly in try_commit (BUG-04: do not pay for a
+    // second full verification of a 100k-piece layout); only the empty layout is checked here.
+    auto final_rep = (best_sol.n_sets > 0)
+                         ? best_verif
+                         : verify_solution_exact(spec, models, best_sol, kDefaultClearance, true, &ctx.rotation);
 
     summary.best_solution = std::move(best_sol);
     summary.elapsed_sec = timer.elapsed_sec();
@@ -679,6 +700,116 @@ SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
     summary.min_pair_distance = final_rep.min_pair_distance;
     summary.max_rigid_error = final_rep.max_rigid_error;
     return summary;
+}
+
+bool any_piece_needs_zero_margin(const ProblemSpec& spec, const SolverConfig& cfg) {
+    const bool ortho90 = (cfg.rotation_mode == RotationMode::Ortho90);
+    for (int i = 0; i < static_cast<int>(spec.pieces.size()); ++i) {
+        if (spec.pieces[i].quantity <= 0) continue;
+        PieceModel m = build_piece_model(i, spec.pieces[i], ortho90);
+        if (!piece_fits_in_sheet(m, spec.L, spec.W, cfg.boundary_margin, ortho90) &&
+            piece_fits_in_sheet(m, spec.L, spec.W, 0.0, ortho90)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+SolveSummary solve_problem(const ProblemSpec& spec, const SolverConfig& cfg) {
+    const auto t0 = std::chrono::steady_clock::now();
+    auto elapsed = [&]() {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    };
+    const double T = cfg.time_limit_sec;
+
+    // Exact-fit config: touching the fabric edge is legal and the checker accepts gaps >= 1 - 1e-6,
+    // so a 1.0 mm clearance with zero margin is still valid; every commit is re-verified exactly.
+    SolverConfig tight = cfg;
+    tight.boundary_margin = 0.0;
+    tight.clearance_safe = kDefaultClearance;
+
+    auto finish = [&](SolveSummary s) {
+        s.elapsed_sec = elapsed();
+        ProgressLogger final_log(cfg.progress_jsonl_path, false);
+        final_log.log(static_cast<int64_t>(s.elapsed_sec * 1000.0), s.best_solution.stage, s.best_solution.n_sets,
+                      s.best_solution.waste_area, s.best_solution.utilization, true);
+        return s;
+    };
+    auto take_better = [](SolveSummary& best, SolveSummary cand) {
+        if (cand.verified && cand.best_solution.n_sets > best.best_solution.n_sets) best = std::move(cand);
+    };
+    auto interrupted = []() { return global_interrupt_flag().load(std::memory_order_relaxed); };
+
+    // BUG-03: a piece that only fits with zero boundary margin (e.g. r = 750 on W = 1500) would be
+    // declared impossible (n = 0); solve the whole problem in exact-fit mode instead.
+    if (any_piece_needs_zero_margin(spec, cfg)) {
+        return finish(solve_phase(spec, tight, PhaseOptions{}));
+    }
+
+    PhaseOptions ph;
+    SolveSummary best;
+    bool have_best = false;
+
+    // BUG-13: 90-degree layouts are valid free-rotation layouts. On dense high-n sets a quick
+    // ortho90 floor stops free mode from finishing below what ortho90 reaches.
+    long long qty = 0;
+    double set_area = 0.0;
+    for (const auto& p : spec.pieces) qty += std::max(0, p.quantity);
+    {
+        const bool ortho90 = (cfg.rotation_mode == RotationMode::Ortho90);
+        for (int i = 0; i < static_cast<int>(spec.pieces.size()); ++i) {
+            if (spec.pieces[i].quantity > 0) {
+                set_area += build_piece_model(i, spec.pieces[i], ortho90).area * spec.pieces[i].quantity;
+            }
+        }
+    }
+    const double n_max_est = (set_area > 1e-12) ? std::floor(spec.L * spec.W / set_area) : 0.0;
+    // Only with >= 10 s: below that the split budget costs free mode more than the floor gains.
+    if (cfg.rotation_mode == RotationMode::Free && n_max_est * static_cast<double>(qty) > 400.0 && T >= 10.0) {
+        SolverConfig ortho = cfg;
+        ortho.rotation_mode = RotationMode::Ortho90;
+        ortho.time_limit_sec = std::min(0.2 * T, 20.0);
+        best = solve_phase(spec, ortho, ph);
+        have_best = true;
+        ph.truncate_progress = false;
+    }
+
+    // Main search, keeping a slice of the budget for the exact-fit rescue below. Safety margins
+    // only cost whole sets when few sets fit (n_max <= 12); large sets keep the full budget.
+    const bool rescue_worth_it = (n_max_est > 0.0 && n_max_est <= 12.0);
+    const double rescue_budget = (T >= 1.0 && rescue_worth_it) ? std::clamp(0.12 * T, 0.3, 3.0) : 0.0;
+    const double overall_hard = SolveTimer(T).hard_limit_sec();
+    if (!have_best || !interrupted()) {  // always produce an output file
+        SolverConfig main_cfg = cfg;
+        main_cfg.time_limit_sec = std::max(0.05, T - elapsed() - rescue_budget);
+        ph.commit_floor = have_best ? best.best_solution.n_sets : 0;
+        ph.ts_offset_ms = static_cast<int64_t>(elapsed() * 1000.0);
+        SolveSummary main_res = solve_phase(spec, main_cfg, ph);
+        if (!have_best) {
+            best = std::move(main_res);
+            have_best = true;
+        } else {
+            take_better(best, std::move(main_res));
+        }
+        ph.truncate_progress = false;
+    }
+
+    // BUG-03 rescue: safety margins (1.0002 mm gap, 0.0001 mm border) lose sets on exact-fit
+    // layouts (e.g. 2 x 100 mm + 1 mm gap on W = 201). Retry quickly with exact-fit spacing.
+    // Rescue must end inside the overall safety deadline, not just inside T.
+    const double left = overall_hard - elapsed();
+    if (!interrupted() && rescue_budget > 0.0 && left >= 0.25 && best.n_max > 0 &&
+        best.best_solution.n_sets < best.n_max) {
+        SolverConfig rescue = tight;
+        rescue.strategy = StrategyMode::Fast;
+        rescue.time_limit_sec = left;
+        ph.commit_floor = best.best_solution.n_sets;
+        ph.ts_offset_ms = static_cast<int64_t>(elapsed() * 1000.0);
+        take_better(best, solve_phase(spec, rescue, ph));
+    }
+    return finish(std::move(best));
 }
 
 } // namespace nesting
