@@ -87,6 +87,7 @@ export interface CheckResult {
 export interface SystemInfo {
   app: string;
   version: string;
+  deployment_mode?: 'vercel' | 'local';
   solver_engine: string;
   solver_is_native: boolean;
   solver_path: string | null;
@@ -110,6 +111,20 @@ export interface SampleMeta {
   n_max: number;
   has_circles: boolean;
   has_concave: boolean;
+}
+
+export interface MetaEventData {
+  job_id: string;
+  status: string;
+  engine: string;
+  engine_is_native: boolean;
+  label: string;
+  strategy: SolverStrategy;
+  rotation_mode: RotationMode;
+  time_limit: number;
+  threads: number;
+  seed: number;
+  summary: InputSummary;
 }
 
 export interface ProgressEventData {

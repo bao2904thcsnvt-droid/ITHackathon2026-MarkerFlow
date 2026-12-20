@@ -1,0 +1,67 @@
+# MarkerFlow Studio — Production OCI Container Image for Vercel Functions
+# Compiles the native C++20 + OpenMP 2D nesting solver and exact vector checker
+# inside Linux so Vercel serves the full native C++20 engine + FastAPI + Offline CAD UI.
+
+FROM python:3.12-slim-bookworm AS builder
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    g++ \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY core/ ./core/
+COPY checker/ ./checker/
+
+RUN mkdir -p /src/build \
+    && g++ -O3 -std=c++20 -fopenmp -Wall -Wextra -I/src/core/include \
+        /src/core/src/core/json_io.cpp \
+        /src/core/src/geometry/polygon.cpp \
+        /src/core/src/geometry/decomposition.cpp \
+        /src/core/src/geometry/piece.cpp \
+        /src/core/src/geometry/collision.cpp \
+        /src/core/src/geometry/verifier.cpp \
+        /src/core/src/strategies/constructive.cpp \
+        /src/core/src/strategies/block_tiling.cpp \
+        /src/core/src/strategies/gls_optimizer.cpp \
+        /src/core/src/strategies/solver_engine.cpp \
+        /src/core/src/main.cpp \
+        -o /src/build/solver \
+    && g++ -O3 -std=c++20 -Wall -Wextra -Wpedantic -I/src/checker/cpp \
+        /src/checker/cpp/main.cpp \
+        -o /src/build/checker_bin \
+    && strip /src/build/solver /src/build/checker_bin
+
+FROM python:3.12-slim-bookworm AS runtime
+
+# OpenMP & C++ runtime libraries required by native C++20 solver (-fopenmp)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgomp1 \
+    libstdc++6 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY web/backend/requirements.txt ./web/backend/requirements.txt
+RUN pip install --no-cache-dir -r ./web/backend/requirements.txt
+
+# Compiled native C++20 binaries
+COPY --from=builder /src/build/solver ./build/solver
+COPY --from=builder /src/build/checker_bin ./build/checker_bin
+
+# Exact IEEE-754 Checker, Synthetic Edge-Case Suite, Backend API, Curated Samples & Prebuilt CAD UI
+COPY checker/ ./checker/
+COPY tests/synthetic/ ./tests/synthetic/
+COPY web/backend/ ./web/backend/
+COPY web/samples/ ./web/samples/
+COPY web/frontend/dist/ ./web/frontend/dist/
+
+ENV VERCEL=1 \
+    PORT=80 \
+    HOST=0.0.0.0 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
+    OMP_WAIT_POLICY=PASSIVE
+
+EXPOSE 80
+
+CMD ["sh", "-c", "uvicorn web.backend.main:app --host 0.0.0.0 --port ${PORT:-80} --proxy-headers --forwarded-allow-ips='*'"]

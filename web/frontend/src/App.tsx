@@ -29,10 +29,10 @@ import {
   fetchSamples,
   fetchSystemInfo,
   inspectInputFile,
-  startSolverJob,
-  stopSolverJob,
+  streamSolverJob,
   triggerBlobDownload,
   verifyFiles,
+  verifyPayloads,
 } from './api';
 import { CadViewport, type CadViewportHandle } from './components/CadViewport';
 import { ComplianceModal } from './components/ComplianceModal';
@@ -72,7 +72,23 @@ const STRATEGIES: { id: SolverStrategy; name: string; desc: string }[] = [
 
 export default function App() {
   const viewportRef = useRef<CadViewportHandle | null>(null);
-  const sseRef = useRef<EventSource | null>(null);
+  const solveAbortRef = useRef<AbortController | null>(null);
+  const latestPlacementsRef = useRef<Placement[]>([]);
+  const activeRunCtxRef = useRef<{
+    jobId: string;
+    engine: string;
+    startedAt: number;
+    label: string;
+    sampleId: string | null;
+    strategy: SolverStrategy;
+    rotationMode: RotationMode;
+    timeLimit: number;
+    threads: number;
+    seed: number;
+    inputData: MarkerInput;
+    summary: InputSummary;
+    progress: ProgressEventData[];
+  } | null>(null);
   const inputFileRef = useRef<HTMLInputElement | null>(null);
 
   // Theme & workspace state
@@ -180,7 +196,7 @@ export default function App() {
     })();
     return () => {
       mounted = false;
-      sseRef.current?.close();
+      solveAbortRef.current?.abort();
     };
   }, [appendLog]);
 
@@ -261,7 +277,11 @@ export default function App() {
 
   const handleRunSolver = useCallback(async () => {
     if (!inputData || !summary || isSolving) return;
-    sseRef.current?.close();
+    solveAbortRef.current?.abort();
+    const controller = new AbortController();
+    solveAbortRef.current = controller;
+    latestPlacementsRef.current = [];
+
     setSolverError(null);
     setIsSolving(true);
     setCheckResult(null);
@@ -287,113 +307,131 @@ export default function App() {
     const snapshotSeed = seed;
 
     const collectedProgress: ProgressEventData[] = [];
+    const runCtx = {
+      jobId: `run_${Date.now().toString(36)}`,
+      engine: systemInfo?.solver_engine ?? 'C++20 Native',
+      startedAt: performance.now(),
+      label: snapshotLabel,
+      sampleId: snapshotSampleId,
+      strategy: snapshotStrategy,
+      rotationMode: snapshotRotationMode,
+      timeLimit: snapshotTimeLimit,
+      threads: snapshotThreads,
+      seed: snapshotSeed,
+      inputData: snapshotInput,
+      summary: snapshotSummary,
+      progress: collectedProgress,
+    };
+    activeRunCtxRef.current = runCtx;
+
+    let completed = false;
 
     try {
-      const created = await startSolverJob({
-        sample_id: snapshotSampleId,
-        input_data: snapshotInput,
-        label: snapshotLabel,
-        time_limit: snapshotTimeLimit,
-        threads: snapshotThreads,
-        strategy: snapshotStrategy,
-        rotation_mode: snapshotRotationMode,
-        seed: snapshotSeed,
-      });
+      await streamSolverJob(
+        {
+          sample_id: snapshotSampleId,
+          input_data: snapshotInput,
+          label: snapshotLabel,
+          time_limit: snapshotTimeLimit,
+          threads: snapshotThreads,
+          strategy: snapshotStrategy,
+          rotation_mode: snapshotRotationMode,
+          seed: snapshotSeed,
+        },
+        {
+          onMeta: (meta) => {
+            runCtx.jobId = meta.job_id;
+            runCtx.engine = meta.engine;
+            setActiveJobId(meta.job_id);
+            appendLog(
+              `Started Job #${meta.job_id} [${meta.engine}] strategy=${snapshotStrategy}, rot=${snapshotRotationMode}, limit=${snapshotTimeLimit}s, threads=${meta.threads}, seed=${snapshotSeed}`,
+            );
+          },
+          onProgress: (data) => {
+            collectedProgress.push(data);
+            setProgressEvents((prev) => [...prev, data]);
+            setLiveN(data.n);
+            setLiveUtil(data.utilization);
+            setLiveWaste(data.waste_area);
+            setLiveStage(data.stage);
+            setElapsedMs(data.ts_ms);
+          },
+          onLayout: (data: LayoutEventData) => {
+            latestPlacementsRef.current = data.placements;
+            setPlacements(data.placements);
+            setLiveN(data.n);
+            setLiveUtil(data.utilization);
+            setLiveWaste(data.waste_area);
+            setElapsedMs(data.ts_ms);
+          },
+          onComplete: (data: CompleteEventData) => {
+            completed = true;
+            solveAbortRef.current = null;
+            activeRunCtxRef.current = null;
+            latestPlacementsRef.current = data.placements;
+            setIsSolving(false);
+            setActiveJobId(data.job_id);
+            setPlacements(data.placements);
+            setCheckResult(data.check_result);
+            setElapsedMs(data.elapsed_ms);
+            if (data.check_result) {
+              setLiveN(data.check_result.n);
+              setLiveUtil(data.check_result.utilization);
+              setLiveWaste(data.check_result.waste_area);
+            }
+            if (data.error_message) {
+              setSolverError(data.error_message);
+            }
+            const chk = data.check_result;
+            appendLog(
+              `Job #${data.job_id} ${data.status.toUpperCase()} in ${data.elapsed_ms}ms — ` +
+                `${chk?.valid ? 'VALID' : 'INVALID'}, n=${chk?.n ?? 0}, util=${((chk?.utilization ?? 0) * 100).toFixed(2)}%, ` +
+                `min_gap=${chk?.min_clearance_mm != null ? chk.min_clearance_mm.toFixed(4) + 'mm' : 'N/A'}`,
+            );
 
-      setActiveJobId(created.job_id);
-      appendLog(
-        `Started Job #${created.job_id} [${created.engine}] strategy=${snapshotStrategy}, rot=${snapshotRotationMode}, limit=${snapshotTimeLimit}s, threads=${snapshotThreads}, seed=${snapshotSeed}`,
+            const item: RunHistoryItem = {
+              id: data.job_id,
+              timestamp: new Date().toLocaleTimeString('en-GB', { hour12: false }),
+              label: snapshotLabel,
+              sampleId: snapshotSampleId,
+              strategy: snapshotStrategy,
+              rotationMode: snapshotRotationMode,
+              timeLimit: snapshotTimeLimit,
+              threads: snapshotThreads,
+              seed: snapshotSeed,
+              engine: data.engine,
+              status: data.status,
+              elapsedMs: data.elapsed_ms,
+              inputData: snapshotInput,
+              summary: snapshotSummary,
+              placements: data.placements,
+              checkResult: data.check_result,
+              progress: [...collectedProgress],
+            };
+            setHistory((prev) => [item, ...prev].slice(0, 30));
+          },
+          onError: (msg) => {
+            completed = true;
+            setSolverError(msg);
+            appendLog(`ERROR: ${msg}`);
+          },
+        },
+        controller.signal,
       );
 
-      const es = new EventSource(`/api/jobs/${encodeURIComponent(created.job_id)}/stream`);
-      sseRef.current = es;
-
-      es.addEventListener('progress', (ev) => {
-        try {
-          const data = JSON.parse((ev as MessageEvent).data) as ProgressEventData;
-          collectedProgress.push(data);
-          setProgressEvents((prev) => [...prev, data]);
-          setLiveN(data.n);
-          setLiveUtil(data.utilization);
-          setLiveWaste(data.waste_area);
-          setLiveStage(data.stage);
-          setElapsedMs(data.ts_ms);
-        } catch {
-          // ignore malformed event
-        }
-      });
-
-      es.addEventListener('layout', (ev) => {
-        try {
-          const data = JSON.parse((ev as MessageEvent).data) as LayoutEventData;
-          setPlacements(data.placements);
-          setLiveN(data.n);
-          setLiveUtil(data.utilization);
-          setLiveWaste(data.waste_area);
-          setElapsedMs(data.ts_ms);
-        } catch {
-          // ignore
-        }
-      });
-
-      es.addEventListener('complete', (ev) => {
-        es.close();
-        sseRef.current = null;
-        try {
-          const data = JSON.parse((ev as MessageEvent).data) as CompleteEventData;
-          setIsSolving(false);
-          setPlacements(data.placements);
-          setCheckResult(data.check_result);
-          setElapsedMs(data.elapsed_ms);
-          if (data.check_result) {
-            setLiveN(data.check_result.n);
-            setLiveUtil(data.check_result.utilization);
-            setLiveWaste(data.check_result.waste_area);
-          }
-          if (data.error_message) {
-            setSolverError(data.error_message);
-          }
-          const chk = data.check_result;
-          appendLog(
-            `Job #${data.job_id} ${data.status.toUpperCase()} in ${data.elapsed_ms}ms — ` +
-              `${chk?.valid ? 'VALID' : 'INVALID'}, n=${chk?.n ?? 0}, util=${((chk?.utilization ?? 0) * 100).toFixed(2)}%, ` +
-              `min_gap=${chk?.min_clearance_mm != null ? chk.min_clearance_mm.toFixed(4) + 'mm' : 'N/A'}`,
-          );
-
-          const item: RunHistoryItem = {
-            id: data.job_id,
-            timestamp: new Date().toLocaleTimeString('en-GB', { hour12: false }),
-            label: snapshotLabel,
-            sampleId: snapshotSampleId,
-            strategy: snapshotStrategy,
-            rotationMode: snapshotRotationMode,
-            timeLimit: snapshotTimeLimit,
-            threads: snapshotThreads,
-            seed: snapshotSeed,
-            engine: data.engine,
-            status: data.status,
-            elapsedMs: data.elapsed_ms,
-            inputData: snapshotInput,
-            summary: snapshotSummary,
-            placements: data.placements,
-            checkResult: data.check_result,
-            progress: [...collectedProgress],
-          };
-          setHistory((prev) => [item, ...prev].slice(0, 30));
-        } catch {
-          setIsSolving(false);
-        }
-      });
-
-      es.addEventListener('error', () => {
-        // Close if connection broke unexpectedly while still solving
-        if (es.readyState === EventSource.CLOSED) {
-          setIsSolving(false);
-        }
-      });
+      if (!completed && !controller.signal.aborted) {
+        setIsSolving(false);
+        solveAbortRef.current = null;
+        activeRunCtxRef.current = null;
+      }
     } catch (err) {
+      if (controller.signal.aborted) {
+        return;
+      }
       setIsSolving(false);
-      const msg = err instanceof Error ? err.message : 'Failed to start solver job';
+      solveAbortRef.current = null;
+      activeRunCtxRef.current = null;
+      const msg = err instanceof Error ? err.message : 'Failed to run solver stream';
       setSolverError(msg);
       appendLog(`ERROR: ${msg}`);
     }
@@ -407,20 +445,66 @@ export default function App() {
     selectedSampleId,
     strategy,
     summary,
+    systemInfo?.solver_engine,
     threads,
     timeLimit,
   ]);
 
   const handleStopSolver = useCallback(async () => {
-    if (!activeJobId || !isSolving) return;
-    appendLog(`Sending stop signal to Job #${activeJobId} (preserving best solution)...`);
-    try {
-      await stopSolverJob(activeJobId);
-    } catch (err) {
-      setSolverError(err instanceof Error ? err.message : 'Failed to stop job');
+    if (!isSolving) return;
+    const ctx = activeRunCtxRef.current;
+    appendLog(`Stopping Job #${ctx?.jobId ?? activeJobId ?? 'active'} (preserving & verifying best layout)...`);
+    solveAbortRef.current?.abort();
+    solveAbortRef.current = null;
+    activeRunCtxRef.current = null;
+
+    const bestPlacements = latestPlacementsRef.current;
+    const stopElapsed = ctx ? Math.max(1, Math.round(performance.now() - ctx.startedAt)) : elapsedMs;
+
+    if (ctx && bestPlacements.length > 0) {
+      try {
+        const verified = await verifyPayloads(ctx.inputData, { placements: bestPlacements }, ctx.rotationMode);
+        setPlacements(bestPlacements);
+        setCheckResult(verified.check_result);
+        setElapsedMs(stopElapsed);
+        setLiveN(verified.check_result.n);
+        setLiveUtil(verified.check_result.utilization);
+        setLiveWaste(verified.check_result.waste_area);
+        appendLog(
+          `Job #${ctx.jobId} STOPPED in ${stopElapsed}ms — ` +
+            `${verified.check_result.valid ? 'VALID' : 'INVALID'}, n=${verified.check_result.n}, ` +
+            `util=${(verified.check_result.utilization * 100).toFixed(2)}%`,
+        );
+        const item: RunHistoryItem = {
+          id: ctx.jobId,
+          timestamp: new Date().toLocaleTimeString('en-GB', { hour12: false }),
+          label: ctx.label,
+          sampleId: ctx.sampleId,
+          strategy: ctx.strategy,
+          rotationMode: ctx.rotationMode,
+          timeLimit: ctx.timeLimit,
+          threads: ctx.threads,
+          seed: ctx.seed,
+          engine: ctx.engine,
+          status: 'stopped',
+          elapsedMs: stopElapsed,
+          inputData: ctx.inputData,
+          summary: ctx.summary,
+          placements: bestPlacements,
+          checkResult: verified.check_result,
+          progress: [...ctx.progress],
+        };
+        setHistory((prev) => [item, ...prev].slice(0, 30));
+      } catch (err) {
+        setSolverError(err instanceof Error ? err.message : 'Failed to verify stopped layout');
+      } finally {
+        setIsSolving(false);
+      }
+    } else {
       setIsSolving(false);
+      appendLog(`Job #${ctx?.jobId ?? activeJobId ?? 'active'} STOPPED before first layout.`);
     }
-  }, [activeJobId, appendLog, isSolving]);
+  }, [activeJobId, appendLog, elapsedMs, isSolving]);
 
   const handleVerifyFiles = useCallback(
     async (inFile: File, outFile: File) => {
@@ -510,35 +594,33 @@ export default function App() {
   }, []);
 
   const handleExportJson = useCallback(() => {
-    if (activeJobId) {
-      window.location.href = `/api/jobs/${encodeURIComponent(activeJobId)}/export/json`;
-      return;
-    }
     if (!inputData || placements.length === 0) return;
-    // Competition-strict JSON output format
+    // Competition-strict JSON output format (stateless client-side export)
     const clean = placements.map((pl) =>
       pl.center
         ? { set_id: pl.set_id, piece_id: pl.piece_id, center: pl.center }
         : { set_id: pl.set_id, piece_id: pl.piece_id, vertices: pl.vertices },
     );
-    const blob = new Blob([JSON.stringify({ placements: clean }, null, 2)], {
+    const jsonStr =
+      clean.length <= 200
+        ? JSON.stringify({ placements: clean }, null, 2)
+        : JSON.stringify({ placements: clean });
+    const blob = new Blob([jsonStr], {
       type: 'application/json',
     });
-    triggerBlobDownload(blob, `markerflow_n${checkResult?.n ?? liveN}.json`);
+    const suffix = activeJobId ? `_${activeJobId}` : '';
+    triggerBlobDownload(blob, `markerflow${suffix}_n${checkResult?.n ?? liveN}.json`);
   }, [activeJobId, checkResult, inputData, liveN, placements]);
 
   const handleExportSvg = useCallback(async () => {
-    if (activeJobId) {
-      window.location.href = `/api/jobs/${encodeURIComponent(activeJobId)}/export/svg`;
-      return;
-    }
     if (!inputData || placements.length === 0) return;
     try {
+      const suffix = activeJobId ? `_${activeJobId}` : '';
       await downloadCustomSvg(
         inputData,
         { placements },
         checkResult,
-        `markerflow_n${checkResult?.n ?? liveN}.svg`,
+        `markerflow${suffix}_n${checkResult?.n ?? liveN}.svg`,
       );
     } catch (err) {
       setSolverError(err instanceof Error ? err.message : 'SVG export failed');
@@ -601,7 +683,7 @@ export default function App() {
             <div className="flex items-center gap-2">
               <h1 className="text-sm font-bold tracking-tight truncate">MarkerFlow Studio</h1>
               <span className="hidden sm:inline-block font-mono-cad text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 font-semibold">
-                OFFLINE CAD
+                {systemInfo?.deployment_mode === 'vercel' ? 'CLOUD CAD' : 'OFFLINE CAD'}
               </span>
             </div>
             <p className="hidden md:block text-[10.5px] leading-none mt-0.5 truncate" style={{ color: 'var(--cad-text-muted)' }}>

@@ -1,0 +1,25 @@
+# Exclude large datasets, local builds, virtualenvs, and non-runtime files from Vercel container context
+.git/
+.gitignore
+.gitattributes
+.agents/
+data/
+build/
+docs/
+benchmark/
+.venv/
+.venv_wsl/
+venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+web/backend/runs/
+web/frontend/node_modules/
+web/frontend/src/
+*.exe
+*.o
+*.obj
+*.log
+*.tmp

@@ -12,6 +12,7 @@ import math
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -51,9 +52,25 @@ else:
     from .geometry import is_circle_piece, summarize_input
 
 SAMPLES_DIR = WEB_DIR / "samples"
-RUNS_DIR = Path(__file__).resolve().parent / "runs"
 FRONTEND_DIST = WEB_DIR / "frontend" / "dist"
-RUNS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _resolve_runs_dir() -> Path:
+    if os.environ.get("VERCEL") or os.environ.get("MARKERFLOW_TMP_RUNS"):
+        d = Path(tempfile.gettempdir()) / "markerflow_runs"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+    default_dir = Path(__file__).resolve().parent / "runs"
+    try:
+        default_dir.mkdir(parents=True, exist_ok=True)
+        return default_dir
+    except OSError:
+        d = Path(tempfile.gettempdir()) / "markerflow_runs"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+
+RUNS_DIR = _resolve_runs_dir()
 
 
 app = FastAPI(
@@ -368,6 +385,7 @@ async def api_system() -> Dict[str, Any]:
     return {
         "app": "MarkerFlow Studio",
         "version": "1.0.0",
+        "deployment_mode": "vercel" if os.environ.get("VERCEL") else "local",
         "solver_engine": info.solver_engine,
         "solver_is_native": info.solver_is_native,
         "solver_path": info.solver_path,
@@ -458,8 +476,7 @@ async def api_inspect_input(
     }
 
 
-@app.post("/api/jobs")
-async def api_create_job(request: Request) -> Dict[str, Any]:
+async def _parse_solver_request(request: Request) -> Dict[str, Any]:
     content_type = request.headers.get("content-type", "")
     sample_id: Optional[str] = None
     label: str = "Custom Input"
@@ -517,10 +534,242 @@ async def api_create_job(request: Request) -> Dict[str, Any]:
         strategy = "auto"
     if rotation_mode not in ("free", "ortho90"):
         rotation_mode = "free"
-    time_limit = max(2.0, min(300.0, time_limit))
-    threads = max(1, min(64, threads))
+    max_limit = 115.0 if os.environ.get("VERCEL") else 300.0
+    time_limit = max(2.0, min(max_limit, time_limit))
+    max_threads = max(1, min(64, os.cpu_count() or 4)) if os.environ.get("VERCEL") else 64
+    threads = max(1, min(max_threads, threads))
 
-    summary = summarize_input(validated)
+    return {
+        "sample_id": sample_id,
+        "label": label,
+        "input_data": validated,
+        "summary": summarize_input(validated),
+        "time_limit": time_limit,
+        "threads": threads,
+        "strategy": strategy,
+        "rotation_mode": rotation_mode,
+        "seed": seed,
+    }
+
+
+def _terminate_process_cleanly(proc: Optional[subprocess.Popen[bytes]]) -> None:
+    if proc is None:
+        return
+    if proc.poll() is None:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=1.5)
+        except Exception:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=1.0)
+            except Exception:
+                pass
+    for pipe in (proc.stdout, proc.stderr):
+        if pipe is not None:
+            try:
+                pipe.close()
+            except Exception:
+                pass
+
+
+@app.post("/api/solve-stream")
+async def api_solve_stream(request: Request) -> StreamingResponse:
+    """
+    Stateless single-request SSE solver stream.
+    Works identically on local workstation AND stateless serverless/container hosts (Vercel),
+    with isolated ephemeral temp dir cleanup and disconnect cancellation.
+    """
+    parsed = await _parse_solver_request(request)
+    validated = parsed["input_data"]
+    summary = parsed["summary"]
+    job_id = uuid.uuid4().hex[:10]
+
+    async def event_gen() -> AsyncGenerator[str, None]:
+        started = time.monotonic()
+        last_pos = 0
+        last_out_mtime = 0.0
+        last_pushed_n = -1
+        last_keepalive = started
+        latest_placements: List[Dict[str, Any]] = []
+        proc: Optional[subprocess.Popen[bytes]] = None
+
+        with tempfile.TemporaryDirectory(prefix=f"mf_{job_id}_", dir=str(RUNS_DIR)) as tmp_dir_str:
+            run_dir = Path(tmp_dir_str)
+            input_path = run_dir / "input.json"
+            output_path = run_dir / "output.json"
+            progress_path = run_dir / "progress.jsonl"
+            input_path.write_text(json.dumps(validated, separators=(",", ":")), encoding="utf-8")
+
+            try:
+                proc, engine_name, is_native = launch_solver_subprocess(
+                    input_path=input_path,
+                    output_path=output_path,
+                    progress_jsonl=progress_path,
+                    time_limit=parsed["time_limit"],
+                    threads=parsed["threads"],
+                    seed=parsed["seed"],
+                    strategy=parsed["strategy"],
+                    rotation_mode=parsed["rotation_mode"],
+                )
+
+                meta_payload = {
+                    "job_id": job_id,
+                    "status": "running",
+                    "engine": engine_name,
+                    "engine_is_native": is_native,
+                    "label": parsed["label"],
+                    "strategy": parsed["strategy"],
+                    "rotation_mode": parsed["rotation_mode"],
+                    "time_limit": parsed["time_limit"],
+                    "threads": parsed["threads"],
+                    "seed": parsed["seed"],
+                    "summary": summary,
+                }
+                yield f"event: meta\ndata: {json.dumps(meta_payload, separators=(',', ':'))}\n\n"
+
+                while True:
+                    if await request.is_disconnected():
+                        await asyncio.to_thread(_terminate_process_cleanly, proc)
+                        return
+
+                    emitted = False
+
+                    if progress_path.is_file():
+                        new_records, last_pos = await asyncio.to_thread(
+                            read_progress_jsonl_safe,
+                            progress_path,
+                            last_pos,
+                        )
+                        for rec in new_records:
+                            emitted = True
+                            yield f"event: progress\ndata: {json.dumps(rec, separators=(',', ':'))}\n\n"
+
+                    if output_path.is_file():
+                        try:
+                            mtime = output_path.stat().st_mtime
+                        except OSError:
+                            mtime = 0.0
+                        if mtime > last_out_mtime:
+                            out_data = await asyncio.to_thread(read_output_json_safe, output_path)
+                            if out_data is not None:
+                                last_out_mtime = mtime
+                                placements = out_data.get("placements", [])
+                                set_ids = {pl.get("set_id") for pl in placements if isinstance(pl, dict)}
+                                cur_n = len(set_ids)
+                                if cur_n >= last_pushed_n and (
+                                    cur_n > last_pushed_n or len(placements) > len(latest_placements)
+                                ):
+                                    last_pushed_n = cur_n
+                                    latest_placements = placements
+                                    used = cur_n * summary["set_area"]
+                                    fabric_area = summary["fabric_area"]
+                                    layout_snap = {
+                                        "n": cur_n,
+                                        "ts_ms": int((time.monotonic() - started) * 1000),
+                                        "waste_area": round(max(0.0, fabric_area - used), 4),
+                                        "utilization": round((used / fabric_area) if fabric_area > 0 else 0.0, 6),
+                                        "placements": placements,
+                                    }
+                                    emitted = True
+                                    yield f"event: layout\ndata: {json.dumps(layout_snap, separators=(',', ':'))}\n\n"
+
+                    if proc.poll() is not None:
+                        if progress_path.is_file():
+                            final_records, last_pos = await asyncio.to_thread(
+                                read_progress_jsonl_safe,
+                                progress_path,
+                                last_pos,
+                                4,
+                                0.02,
+                                True,
+                            )
+                            for rec in final_records:
+                                yield f"event: progress\ndata: {json.dumps(rec, separators=(',', ':'))}\n\n"
+                        break
+
+                    now = time.monotonic()
+                    if emitted:
+                        last_keepalive = now
+                    elif now - last_keepalive >= 3.0:
+                        last_keepalive = now
+                        yield ": keepalive\n\n"
+
+                    await asyncio.sleep(0.08)
+
+                final_out = await asyncio.to_thread(read_output_json_safe, output_path)
+                if final_out is not None:
+                    latest_placements = final_out.get("placements", [])
+
+                check_res = await asyncio.to_thread(
+                    run_check_solution,
+                    validated,
+                    {"placements": latest_placements},
+                    parsed["rotation_mode"],
+                )
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+
+                status = "completed"
+                error_message: Optional[str] = None
+                rc = proc.returncode if proc else 0
+                if rc != 0 and not latest_placements:
+                    stderr_txt = ""
+                    if proc and proc.stderr:
+                        try:
+                            stderr_txt = proc.stderr.read().decode("utf-8", errors="replace")[:500]
+                        except Exception:
+                            pass
+                    status = "error"
+                    error_message = f"Solver exited with code {rc}. {stderr_txt}".strip()
+
+                done_payload = {
+                    "job_id": job_id,
+                    "status": status,
+                    "elapsed_ms": elapsed_ms,
+                    "engine": engine_name,
+                    "placements": latest_placements,
+                    "check_result": check_res,
+                    "error_message": error_message,
+                }
+                yield f"event: complete\ndata: {json.dumps(done_payload, separators=(',', ':'))}\n\n"
+            except asyncio.CancelledError:
+                await asyncio.to_thread(_terminate_process_cleanly, proc)
+                raise
+            except Exception as exc:
+                yield f"event: error\ndata: {json.dumps({'message': str(exc)})}\n\n"
+            finally:
+                await asyncio.to_thread(_terminate_process_cleanly, proc)
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.post("/api/jobs")
+async def api_create_job(request: Request) -> Dict[str, Any]:
+    parsed = await _parse_solver_request(request)
+    sample_id = parsed["sample_id"]
+    label = parsed["label"]
+    validated = parsed["input_data"]
+    summary = parsed["summary"]
+    time_limit = parsed["time_limit"]
+    threads = parsed["threads"]
+    strategy = parsed["strategy"]
+    rotation_mode = parsed["rotation_mode"]
+    seed = parsed["seed"]
+
     job_id = uuid.uuid4().hex[:10]
     run_dir = RUNS_DIR / job_id
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -755,6 +1004,7 @@ async def api_verify(
     input_file: Optional[UploadFile] = File(default=None),
     output_file: Optional[UploadFile] = File(default=None),
 ) -> Dict[str, Any]:
+    rotation_mode = "free"
     if input_file is not None and output_file is not None:
         try:
             input_data = json.loads((await input_file.read()).decode("utf-8"))
@@ -768,13 +1018,15 @@ async def api_verify(
             raise HTTPException(status_code=400, detail=f"Invalid JSON payload: {exc}")
         input_data = body.get("input_data")
         output_data = body.get("output_data")
+        if isinstance(body, dict) and body.get("rotation_mode") in ("free", "ortho90"):
+            rotation_mode = str(body["rotation_mode"])
 
     validated_in = _validate_input_schema(input_data)
     if not isinstance(output_data, dict) or "placements" not in output_data:
         raise HTTPException(status_code=400, detail="Output JSON must contain a 'placements' list.")
 
     summary = summarize_input(validated_in)
-    check_res = await asyncio.to_thread(run_check_solution, validated_in, output_data)
+    check_res = await asyncio.to_thread(run_check_solution, validated_in, output_data, rotation_mode)
     info = get_engine_info()
 
     return {
@@ -866,7 +1118,8 @@ async def serve_spa(full_path: str) -> Response:
 if __name__ == "__main__":
     import uvicorn
 
-    port = int(os.environ.get("PORT", "8000"))
-    host = os.environ.get("HOST", "127.0.0.1")
+    is_vercel = bool(os.environ.get("VERCEL"))
+    port = int(os.environ.get("PORT", "80" if is_vercel else "8000"))
+    host = os.environ.get("HOST", "0.0.0.0" if is_vercel else "127.0.0.1")
     print(f"MarkerFlow Studio starting at http://{host}:{port}")
     uvicorn.run(app, host=host, port=port, log_level="info")
